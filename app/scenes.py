@@ -110,6 +110,10 @@ class Tiles(Scene):
         self.draw_tiles(s, now)
 
 
+WARN = (255, 90, 70)
+KEIN_TON = "KEIN LAUTSPRECHER · STROM 10 S AUS"
+
+
 class Title(Tiles):
     size, cy, kopf = 270, 360, 166
 
@@ -131,6 +135,9 @@ class Title(Tiles):
         n = self.app.netz
         symbol(s, (44, 50), n.online, GREEN, DIM)
         f.text(s, (n.ssid or "WLAN") if n.online else "OFFLINE", (80, 30), "xs", GREEN if n.online else DIM)
+        if "LAUTSPRECHER" in self.app.geraete.fehlt(self.app, now):
+            r = f.text(s, KEIN_TON, (L.W // 2, L.H - 68), "xs", WARN, "center")
+            pygame.draw.rect(s, WARN, r.inflate(20, 12), 2)
 
     def on(self, a):
         a != "back" and super().on(a)
@@ -331,7 +338,7 @@ class Calibration(Scene):
         self.ui.s = s
         self.ui.draw(self.app.st, now)
         text = self.app.geraete.text(self.app, now)
-        self.app.font.text(s, "GERÄTE: " + text, (L.W // 2, L.H - 44), "s", GREEN if text == "ALLE DA" else (255, 90, 70),
+        self.app.font.text(s, "GERÄTE: " + text, (L.W // 2, L.H - 44), "s", GREEN if text == "ALLE DA" else WARN,
                            "center")
 
 
