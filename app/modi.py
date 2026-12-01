@@ -206,6 +206,11 @@ class Reaktion(Spiel):
         self.zeiten, self.fehlstart, self.treffer = [], 0, []
         self.phase, self.t_phase, self.t_piep, self.t_runde, self.msg = "neu", None, None, 0.0, ""
 
+    @property
+    def blitz(self):
+        """Ton kommt über Bluetooth verzögert: das Startsignal gilt ab dem Lichtblitz (Streifen weiß, Bild grün)."""
+        return self.phase == "jetzt"
+
     def punch(self, r):
         ts = r["ta_s"] if r.get("ta_s") is not None else _zeit(r)
         if self.phase not in ("warten", "jetzt") or ts < self.t_runde:
@@ -242,7 +247,8 @@ class Reaktion(Spiel):
         k = min(len(self.zeiten) + 1, self.runden)
         f.text(s, f"RUNDE {k} / {self.runden}  ·  KOMBO {self.kombo}", (L.W // 2, L.y(110)), "s", DIM, "center")
         if self.phase == "jetzt":
-            r = pygame.draw.rect(s, GREEN, (L.W // 2 - 260, L.y(170), 520, L.y(220)))
+            s.fill(GREEN)
+            r = s.get_rect()
             f.text(s, "JETZT!", (L.W // 2, r.centery - 20), "xl", BG, "center")
             if self.kombo > 1:
                 f.text(s, f"{len(self.treffer)} / {self.kombo}", (L.W // 2, r.centery + 70), "m", BG, "center")

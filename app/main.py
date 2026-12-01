@@ -18,6 +18,7 @@ from punch import WRAP
 from runlog import RunLog, schreiben
 from sound import Sfx
 from inputs import Input, drehung
+from bt import Bluetooth
 from geraete import Geraete
 from netz import Netz
 from praesentation import Praesentation
@@ -29,11 +30,7 @@ VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 CFG_FILE = ROOT / "settings.json"
 SCORES = ROOT / "highscores.json"
 MUSIC = ROOT / "app" / "assets" / "music"
-# Schlag-Fortschritt je Hand: Farbe und Anteil des Streifens; nach HALTEN s ohne neue Stufe blendet er aus
-STUFE = dict(a=((255, 90, 0), 0.25), b=((0, 90, 255), 0.5), zurueck=((160, 0, 255), 0.75),
-             punkt=((0, 255, 60), 1.0), fehl=((255, 0, 0), 0.25))
-HALTEN = dict(a=1.5, b=1.5, zurueck=1.5, punkt=0.6, fehl=0.6)
-LEDS, AUF_S, AB_S = 19, 0.08, 0.45            # LEDs je Streifen; so lange dauert ganz an bzw. ganz aus
+LEDS = 19                                      # je Streifen: Zähler mit einer LED pro Schlag, grün Treffer, rot daneben
 CFG = dict(audio=None, volume=80, ton=True, musik=True, abstand=200, zeit_limit=30, serie_n=20, reak_runden=10,
            reak_kombo=1, ausrichtung="hoch_l", auto_update=False, licht=100)
 DREHUNG = {"quer": 0, "hoch_l": 90, "hoch_r": -90}
@@ -80,15 +77,15 @@ class App:
         self.netz = Netz()
         rl = None if a.no_log else RunLog(a.runs, *_names(), "app")
         self.st, self.stop, self.sim = State(rl, self.cfg["abstand"]), threading.Event(), a.sim
-        self.geraete = Geraete()
+        self.geraete, self.bt, self.bt_name = Geraete(), Bluetooth(not a.sim), None
         if a.sim:
             self.st.connect("SIM")
         else:
             self.reader = threading.Thread(target=reader, args=(self.st, a.port, self.stop), daemon=True)
             self.reader.start()
         self.stack, self.toast, self.sim_s, self.fade, self.track = [], None, 0.0, None, None
-        self.toasts, self.led, self.led_sent, self.led_t = {}, {"L": None, "R": None}, None, 0.0
-        self.fuell, self.led_jetzt, self.d_t = {"L": [0.0, (0, 0, 0)], "R": [0.0, (0, 0, 0)]}, 0.0, 0.0
+        self.toasts, self.led_sent, self.led_t, self.d_t = {}, None, 0.0, 0.0
+        self.zaehler, self.zaehler_sc = {"L": "", "R": ""}, None
         self.status, self.status_t, self.lock = None, 0.0, None
         self.push(Intro(self))
 
@@ -201,6 +198,10 @@ class App:
             for c in self.input.held_ch():
                 m &= ~(1 << c)
             self.st.feed("S %x" % m)
+        self.bt.tick(now)
+        if self.bt.name != self.bt_name:          # Box kam oder ging: der alte Tonkanal ist mit ihr verschwunden
+            self.bt_name = self.bt.name
+            self.apply_audio()
         self.music()
         self.st.tick(now)
         with self.st.lock:
@@ -237,8 +238,12 @@ class App:
             self.display.blit(pygame.transform.rotate(self.screen, self.drehen), (0, 0))
 
     def lights(self, sc, leds, now):
+        if sc is not self.zaehler_sc:
+            self.zaehler_sc, self.zaehler = sc, {"L": "", "R": ""}
         for k, hand in leds:
-            self.led[hand] = (k, now + HALTEN[k])
+            if k in ("punkt", "fehl"):
+                z = self.zaehler[hand]
+                self.zaehler[hand] = ("" if len(z) >= LEDS else z) + ("g" if k == "punkt" else "r")
         if sc.leds == "show":
             cmd = sc.licht(now)
         elif sc.leds == "tanz":
@@ -246,29 +251,16 @@ class App:
         elif sc.leds == "welle":
             periode, (r, g, b) = sc.welle()
             cmd = f"W {periode} {r:02x}{g:02x}{b:02x}"
+        elif getattr(sc, "blitz", False):
+            cmd = "L ffffff ffffff"
         else:
-            cmd = "L " + " ".join(self._streifen(hand, now) for hand in "LR")
-        self.led_jetzt = now
+            cmd = "Z " + " ".join(self.zaehler[h] or "-" for h in "LR")
         if now - self.d_t > 1:
             self.d_t = now
             self.st.send(f"D {self.cfg['licht']}")
         if cmd != self.led_sent or now - self.led_t > 1:
             self.led_sent, self.led_t = cmd, now
             self.st.send(cmd)
-
-    def _streifen(self, hand, now):
-        """Weich wachsen und schrumpfen statt hart umschalten: so flackert es auch bei schnellen Serien nicht."""
-        k, f = self.led[hand], self.fuell[hand]
-        if k and now > k[1]:
-            k = self.led[hand] = None
-        if k:
-            f[1] = STUFE[k[0]][0]
-        ziel = STUFE[k[0]][1] * LEDS if k else 0.0
-        dt = min(now - self.led_jetzt, 0.1)
-        schritt = LEDS * dt / (AUF_S if ziel > f[0] else AB_S)
-        f[0] = min(ziel, f[0] + schritt) if ziel > f[0] else max(ziel, f[0] - schritt)
-        r, g, b = f[1]
-        return f"{r:02x}{g:02x}{b:02x}:{round(f[0])}"
 
     def overlay(self, now):
         s, f = self.screen, self.font

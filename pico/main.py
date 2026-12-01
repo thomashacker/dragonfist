@@ -2,7 +2,7 @@ import sys, time, machine, rp2, select
 from machine import Pin, ADC, mem32
 from ubinascii import hexlify
 
-VERSION = 6
+VERSION = 7
 A = (0, 3, 6, 9, 12, 15)
 B = (28, 27, 22, 21, 14, 18, 17)
 CH = A + B
@@ -18,6 +18,7 @@ w = sys.stdout.write
 
 N_LED, HELL = 19, 0.35     # Obergrenze; "D <0–100>" von der App dimmt darunter
 RUHE, BRUCH = (40, 0, 0), (255, 140, 40)
+ZAEHL = {"g": (0, 255, 60), "r": (255, 0, 0)}     # "Z": eine LED pro Schlag von unten
 
 
 @rp2.asm_pio(sideset_init=rp2.PIO.OUT_LOW, out_shiftdir=rp2.PIO.SHIFT_LEFT, autopull=True, pull_thresh=24,
@@ -115,6 +116,13 @@ def befehl(p):
             c, _, n = x.partition(":")
             v = int(c, 16)
             s.setze((v >> 16, v >> 8 & 255, v & 255), min(N_LED, int(n)) if n else N_LED)
+    elif len(p) == 3 and p[0] == "Z":
+        modus = "host"
+        for s, x in zip(LED, p[1:]):
+            x = x.strip("-")[:N_LED]
+            if s.farbe != x:
+                s.farbe = x
+                s.bild([wort(ZAEHL.get(c, (0, 0, 0))) for c in x] + [0] * (N_LED - len(x)))
     elif p == ["T"]:
         modus = "tanz"
     else:

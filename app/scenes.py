@@ -111,7 +111,6 @@ class Tiles(Scene):
 
 
 WARN = (255, 90, 70)
-KEIN_TON = "KEIN LAUTSPRECHER · STROM 10 S AUS"
 
 
 class Title(Tiles):
@@ -135,9 +134,6 @@ class Title(Tiles):
         n = self.app.netz
         symbol(s, (44, 50), n.online, GREEN, DIM)
         f.text(s, (n.ssid or "WLAN") if n.online else "OFFLINE", (80, 30), "xs", GREEN if n.online else DIM)
-        if "LAUTSPRECHER" in self.app.geraete.fehlt(self.app, now):
-            r = f.text(s, KEIN_TON, (L.W // 2, L.H - 68), "xs", WARN, "center")
-            pygame.draw.rect(s, WARN, r.inflate(20, 12), 2)
 
     def on(self, a):
         a != "back" and super().on(a)
@@ -169,6 +165,7 @@ class Settings(Scene):
         self.sel, self.devs, self.netz_wahl, self.installiert = 0, app.audio_devices(), None, False
         c = app.cfg
         self.rows = [
+            ("BLUETOOTH-BOX", app.bt.text, None, app.bt.koppeln),
             ("AUDIO-AUSGANG", lambda: c["audio"] or "Standard", self.audio, None),
             ("LAUTSTÄRKE", lambda: f"{c['volume']} %",
              lambda d: self.set("volume", min(100, max(0, c["volume"] + 10 * d))), None),
