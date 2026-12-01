@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pygame
 
+import main
 import scenes
 
 
@@ -194,36 +195,28 @@ def led(app):
     return next(c for c in reversed(app.st.out) if not c.startswith("D "))
 
 
-def test_leds_dance_in_menu_and_follow_punch_in_mode(app):
+def test_leds_dance_in_menu_and_count_punches_in_mode(app):
     to_title(app)
     assert led(app) == "T"
     frames(app, ["ok", "ok"])
-    assert top(app) == "Training" and led(app) == "L 000000:0 000000:0"
+    assert top(app) == "Training" and led(app) == "Z - -"
     app.sim_punch("R")
     frames(app, n=4)
-    assert led(app) == "L 000000:0 00ff3c:19"
+    assert led(app) == "Z - g"
     assert [r["hand"] for r in app.stack[-1].punches if r["ok"]] == ["R"]
-    for hand in "LR":
-        app.led[hand] = ("punkt", time.monotonic() - 1)
-    frames(app, n=1)
-    assert led(app).endswith(":18")
-    frames(app, n=40)
-    assert led(app) == "L 000000:0 00ff3c:0"
 
 
-def test_led_stufen_wachsen_weich(app):
-    t = 100.0
-    app.led_jetzt = t
-    app.led["L"] = ("a", t + 1.5)
-    werte = []
-    for k in range(1, 8):
-        werte.append(app._streifen("L", t + k * 0.016))
-        app.led_jetzt = t + k * 0.016
-    n = [int(w.split(":")[1]) for w in werte]
-    assert n == sorted(n) and n[0] < 5 and n[-1] == 5 and werte[-1].startswith("ff5a00")
-    app.led["L"] = ("fehl", t + 2)
-    w = app._streifen("L", t + 0.2)
-    assert w.startswith("ff0000")
+def test_led_zaehler_stapelt_und_beginnt_neu(app):
+    sc = app.stack[-1]
+    app.lights(sc, [("punkt", "L"), ("a", "L"), ("fehl", "L"), ("punkt", "R")], 1.0)
+    assert app.zaehler == {"L": "gr", "R": "g"}
+    app.lights(sc, [("punkt", "L")] * 17, 2.0)
+    assert len(app.zaehler["L"]) == main.LEDS
+    app.lights(sc, [("fehl", "L")], 3.0)
+    assert app.zaehler["L"] == "r"
+    app.push(scenes.Settings(app))
+    app.lights(app.stack[-1], [], 4.0)
+    assert app.zaehler == {"L": "", "R": ""}
 
 
 def test_hochformat_umschalten_und_drehen(app):
@@ -324,20 +317,6 @@ def test_geraete_check(app, monkeypatch):
     app.push(scenes.Calibration(app))
     frames(app, n=1)
     assert top(app) == "Calibration"
-
-
-def test_startmeldung_lautsprecher(app, monkeypatch):
-    import geraete
-    app.sim = False
-    monkeypatch.setattr(app.st, "live", lambda now: True)
-    monkeypatch.setattr(geraete, "ERWARTET", (("LAUTSPRECHER", lambda a: False),))
-    app.geraete = geraete.Geraete()
-    to_title(app)
-    texte = []
-    alt = app.font.text
-    monkeypatch.setattr(app.font, "text", lambda s, t, *a, **k: texte.append(t) or alt(s, t, *a, **k))
-    frames(app, n=1)
-    assert top(app) == "Title" and scenes.KEIN_TON in texte
 
 
 def test_action_song_zufaellig(app, monkeypatch, tmp_path):

@@ -88,6 +88,7 @@ def test_reaktion_combo_and_false_start(app):
         sc.t_piep = time.monotonic() - 0.01
         frames(app, n=1)
         assert sc.phase == "jetzt"
+        assert [c for c in app.st.out if not c.startswith("D ")][-1] == "L ffffff ffffff"
         app.sim_punch("L")
         frames(app, n=4)
         assert sc.phase == "jetzt"

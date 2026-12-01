@@ -3,6 +3,19 @@
 Every pull request to `main` bumps `VERSION` and adds an entry here.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), versions: [SemVer](https://semver.org/lang/de/).
 
+## [1.6.0] – 2026-12-01
+
+### Added
+- Bluetooth-Box: gekoppelte Boxen verbinden sich von selbst, sobald sie eingeschaltet werden (Prüfung alle 10 s); der Tonkanal der App wird dabei neu geöffnet. EINSTELLUNGEN → BLUETOOTH-BOX zeigt die Box und koppelt per OK eine neue Box im Kopplungsmodus (nur die nächste, damit kein Nachbar-Fernseher).
+- Reaktion: Das Startsignal ist ein Lichtblitz (beide Streifen weiß, Bild ganz grün), weil der Ton über Bluetooth verzögert kommt.
+
+### Changed
+- LED-Streifen zählen die Schläge je Hand: pro Schlag eine LED mehr von unten, grün Treffer, rot daneben; nach 19 beginnt der Zähler von vorn. Keine Zwischenfarben mehr. Pico-Firmware 7: `Z <links> <rechts>` mit `g`/`r` je LED.
+- Geräte-Check zählt eine verbundene Bluetooth-Box als Lautsprecher.
+
+### Removed
+- Hinweis „KEIN LAUTSPRECHER“ im Hauptmenü.
+
 ## [1.5.0] – 2026-12-01
 
 ### Added
