@@ -3,6 +3,12 @@
 Every pull request to `main` bumps `VERSION` and adds an entry here.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), versions: [SemVer](https://semver.org/lang/de/).
 
+## [1.5.0] – 2026-12-01
+
+### Added
+- Startmeldung im Hauptmenü, solange der USB-Lautsprecher fehlt: „KEIN LAUTSPRECHER · STROM 10 S AUS“. Der Lautsprecher verpasst beim Kaltstart manchmal die USB-Anmeldung; die Jetson-USB-Ports lassen sich nicht stromlos schalten (gemessen), nur Strom aus holt ihn zurück.
+- `deploy/schnellstart.sh`: schaltet Dienste ab, die DRAGONFIST nicht braucht (Docker, containerd, ModemManager, NVMe-oF, LVM, Tracker, Update-Hinweise), UEFI-Wartezeit 1 s.
+
 ## [1.4.1] – 2026-11-28
 
 ### Changed

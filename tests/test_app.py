@@ -326,6 +326,20 @@ def test_geraete_check(app, monkeypatch):
     assert top(app) == "Calibration"
 
 
+def test_startmeldung_lautsprecher(app, monkeypatch):
+    import geraete
+    app.sim = False
+    monkeypatch.setattr(app.st, "live", lambda now: True)
+    monkeypatch.setattr(geraete, "ERWARTET", (("LAUTSPRECHER", lambda a: False),))
+    app.geraete = geraete.Geraete()
+    to_title(app)
+    texte = []
+    alt = app.font.text
+    monkeypatch.setattr(app.font, "text", lambda s, t, *a, **k: texte.append(t) or alt(s, t, *a, **k))
+    frames(app, n=1)
+    assert top(app) == "Title" and scenes.KEIN_TON in texte
+
+
 def test_action_song_zufaellig(app, monkeypatch, tmp_path):
     import main
     for n in ("action_theme.mp3", "action_theme_2.mp3", "title_theme.mp3"):
