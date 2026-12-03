@@ -76,7 +76,7 @@ MIT_LIPPE = False             # Anschlag über die Brettvorderkante; ohne: mit Z
 LIPPE_TIEFE = 12              #   (oben/unten dürfen ca. 2 cm versetzt sein, bevor der Tunnel abschattet)
 LIPPE_DICKE = 4
 
-LEISTE_TEILUNGEN = [10]       # Trennfugen der Plattenstücke (nicht durch ein Türmchen!)
+LEISTE_TEILUNGEN = [-22]       # Phase 2: Fuge frei von allen Schächten (kaefig.fuge() prüft das)
 SCHWALBE = (8, 6, 10)         # Schwalbenschwanz an der Fuge: Länge, Breite an der Fuge, Breite am Ende
 SCHWALBE_SPIEL = 0.15         # je Seite; Teile werden zusätzlich verklebt
 
@@ -99,7 +99,6 @@ GPIO_FREI = 26                # Raspberry Pi Pico: GP0–GP22 + GP26–GP28
 # Holzrahmen
 # ---------------------------------------------------------------------------
 BRETT_DICKE = 18              # Leimholz Kiefer 18 mm (Baumarkt-Zuschnitt)
-SCHWIMMNUDEL_D = 60
 # Bretter stumpf verleimt + verschraubt (keine Winkel innen – dort sitzt der Sensorkäfig)
 RAHMEN_SCHRAUBEN_JE_ECKE = 3
 
@@ -148,52 +147,41 @@ LED_STREIFEN = (10, 2.5)      # Breite, Dicke des Streifens (klebt auf dem Pfost
 # Deckel über dem Mittelfeld (Nest, Wagos, Adern), auf Säulen, 2 Hälften
 DECKEL_DICKE = 2
 DECKEL_LUFT = 3               # Abstand über dem höchsten Teil darunter (Pico-Board 21 mm hoch)
-DECKEL_SAEULE_D = 9
+DECKEL_SAEULE_D = 12            # trägt den Führungsstift (Phase 2)
 DECKEL_SCHUERZE = 1.6         # Wand vorne/hinten vom Deckel bis auf die Kabelkanäle (blickdicht)
 DECKEL_FUGE = 0               # Schürze liegt auf der Kanaloberkante auf (stützt den Deckel über die ganze Länge)
 NETZTEIL_A = 4.0              # MeanWell 5 V / 4 A
 
-# Kabelkanal außen hinten am linken Seitenbrett (gedruckt, 2 Teile): USB Pico -> Jetson,
-# 5 V Netzteil -> Kiste, 19 V Netzteil -> Jetson laufen darin senkrecht
-KABELKANAL_INNEN = (20, 14)   # Breite (Y), Tiefe (X) innen – 3 Kabel à ca. 4–5 mm
-KABELKANAL_WAND = 2
-KABELKANAL_RAND_HINTEN = 6    # Abstand zur hinteren Brettkante
-
 # ---------------------------------------------------------------------------
-# Bedienpult oben auf der Kiste (gedruckt): 7"-Display im Wire-Mod-Rahmen, Jetson darin,
-# Arcade-Knöpfe über USB-Encoder am Jetson; USB-Lautsprecher außen daneben auf der Kiste
+# Seitenkonsole links an der Kiste (seitenkonsole.py): Display hochkant, Joystick + Knöpfe, Jetson + Lautsprecher
 # ---------------------------------------------------------------------------
-PULT_BREITE = 210             # passt auf ein 220er-Druckbett
-PULT_TIEFE = 200
-PULT_WAND = 3
-# Seitenprofil (y nach hinten, z nach oben): vorne Bedienfeld ~8° (Joystick braucht 60 mm darunter),
-# dahinter Display ~70° steil
-PULT_PROFIL = [(0, 0), (0, 72), (105, 87), (145, 197), (200, 197), (200, 0)]
-DISPLAY = (165, 100, 20)      # MESSEN  7" HDMI-Display (z. B. Waveshare 7inch HDMI LCD (C)): B, H, Tiefe
-DISPLAY_FENSTER = (156, 88)   # MESSEN  sichtbare Fläche
-JETSON = (103, 91, 35)        # MESSEN  Jetson Orin Nano Developer Kit mit Kühler: L, B, H
-JETSON_LOECHER = (86, 58)     # MESSEN  Lochabstand der Befestigungslöcher (M2.5)
-LAUTSPRECHER = (100, 25, 45)  # MESSEN  HuaLiSiJi Mini-USB-Soundbar: B, T, H – steht AUSSEN rechts neben dem Pult
+# 7" ELECROW HDMI-Display (bestellt). Kein Hersteller-CAD gefunden; Waveshare (C) ist sehr ähnlich (Glas, Laschenhöhe,
+# Lochhöhe passen zur Messung) und dient als Näherung (STEP aus dem Waveshare-Wiki). Lochabstand quer gemessen 155 statt 157 laut Waveshare -> gemessen gilt.
+DISPLAY = (165, 100, 14.1)    # B, H Glas, Tiefe Glasfront bis Steckerrückseite
+DISPLAY_LASCHEN = 124.2       # Höhe mit Schraublaschen
+DISPLAY_LASCHE_Y = 6.3        # Glasfront bis Vorderseite der Laschen (Laschen 1,7 dick)
+DISPLAY_LOECHER = (157, 115, 3)    # gemessen: Laschenlöcher quer, hoch, Ø -> M2,5 × 6
+DISPLAY_FENSTER = (157, 89)   # Fenster = „Bezel Open“ aus der Panel-Zeichnung (aktive Fläche 154 × 86)
+DISPLAY_STEP = "ausgabe/display/waveshare_7inch_hdmi_lcd_c.stp"  # Näherung, nicht im Repo (Herstellerdatei)
+JETSON = (103, 90, 35)        # gemessen: Anschlusskante, Breite, Höhe mit Lüfter (17 ohne)
+LAUTSPRECHER = (98, 25, 42)   # gemessen: Länge, Höhe, Breite; Gitter vorne, Klebepad hinten, 4 Ohren, Kabel an einer Schmalseite
+USB_ENCODER = (93, 36, 12)    # gemessen: EG-STARTS-Platine mit USB-B-Buchse: L, B, H mit Steckern
+DISPLAY_STECKER_BEREICH = 55  # hochkant unten: HDMI, 2× Micro-USB, Schalter ab Platinenecke (Foto ELECROW Rev3.3); Stecker gerade nach unten
+DISPLAY_STECKER_LAENGE = 75   # gemessen: Stecker + Knickschutz ragen gerade nach unten, erst dann knicken
 KNOPF_LOCH = 28               # Arcade-Knopf 30 mm braucht 28-mm-Bohrung
-KNOEPFE = ["OK", "Zurück", "START"]   # rechts neben dem Joystick, von links nach rechts
-KNOPF_X = (0, 38, 76)        # Mitte der Knöpfe quer zum Pult
-KNOPF_ABSTAND = 40           # nur für das Prüfdruck-Stück
-KNOPF_TIEFE = 33              # Einbautiefe unter der Platte (Knopf + Mikroschalter)
-# Joystick aus dem Arcade-Set, links auf dem Bedienfeld (linke Hand), Grundplatte von unten verschraubt
-JOYSTICK_X = -60
-JOYSTICK_PLATTE = (65, 97, 1.6)   # MESSEN  Grundplatte quer × entlang × dick (Sanwa-Bauform)
-JOYSTICK_LOECHER = (40, 84)  # MESSEN  Abstand der 4 Befestigungslöcher quer × entlang
-JOYSTICK_TIEFE = 60          # MESSEN  unter der Platte bis Unterkante Mikroschalter/Stecker
+KNOEPFE = ["OK", "Zurück", "START"]   # unter dem Joystick, von links nach rechts
+KNOPF_TIEFE = 42              # gemessen: Knopf 40 hoch (Ring 30, Gewinde 27), hinter der Front mit Stecker
+# Joystick aus dem EG-STARTS-Set: Platte hinter der Front, M4 × 16 von vorne
+JOYSTICK_PLATTE = (53, 95, 1.6)   # gemessen (Sanwa JLF): quer × entlang × dick
+JOYSTICK_LOECHER = (40, 80)  # gemessen: Abstand der 4 Befestigungslöcher quer × entlang
+JOYSTICK_TIEFE = 34          # gemessen: 35 mit Platte, unter der Platte bis Unterkante
 JOYSTICK_LOCH = 24           # Schaftloch (Staubscheibe deckt bis 30 mm ab)
-JOYSTICK_SCHAFT = 32         # MESSEN  Schaft über der Platte bis Unterkante Kugel
+JOYSTICK_SCHAFT = 40         # gemessen: Schaft über der Platte bis Unterkante Kugel
 JOYSTICK_KUGEL = 35
 
 # Schilder (schilder.py): Boden weiß, alles darüber schwarz (Filamentwechsel bei SCHILD_BODEN)
 SCHILD_BODEN = 2
 SCHILD_TEXT = 1.2             # Schrift steht so weit über dem Boden
-SCHILD_DRAGONFIST = (186, 26, 18)    # Breite, Höhe, Schrifthöhe max – vorne am Pult
-SCHILD_DRAGONFIST_Z = 36
-SCHILD_DRAGONFIST_SCHRIFT = "C:/Windows/Fonts/impact.ttf"
 SCHILD_SCHMUHL = (116, 16, 10)       # Instrument Serif, rechte Kistenseite unten vorne in der Ecke
 SCHILD_SCHMUHL_RAND = 15     # Abstand zur Vorder- und Unterkante
 SCHILD_LOCH = 3.0            # 2 Löcher für 2,5×16 Halbrund ins 18-mm-Brett
@@ -216,6 +204,28 @@ STATIV_SPINNE_Z = 550         # Höhe, an der die Beine am Rohr ansetzen
 
 FLANSCH_PLATTE = (110, 110, 3) # Adam Hall SM 700: Platte Ø 110 mm, 3 mm Stahl, Löcher 9 mm
 FLANSCH_TOPF = (42, 103)      # Hülse (innen 36 mm), Gesamthöhe 106 mm – Außen-Ø MESSEN
+
+
+# --- Transport: Griff, Netzteilbox, Blende vorne ---
+
+GRIFF_X = 0                   # mittig auf dem oberen Brett
+
+GRIFF = (115, 24, 22, 38)     # lichte Grifflänge, Breite, Höhe Stange, Luft über dem Brett (Finger)
+
+STATIV_GEKLAPPT = (800, 120)  # MESSEN  Länge zusammengeklappt, dickste Stelle (Beine)
+
+KLETT_BREITE = 20             # Klettband um Rohr und Ablage
+
+NETZTEIL_5V = (79, 54, 33)    # MeanWell GST25E05-P1J laut BerryBase: L, B, H
+
+NETZTEIL_19V = (110, 46, 30)  # MESSEN  Jetson-Netzteil 19 V / 65 W: L, B, H
+
+BLENDE_DICKE = 3
+
+BLENDE_KABEL_H = 20           # MESSEN  höchste Ader/Wago über dem Brett vorne
+
+ISO_ROHR = 15                 # Rohrisolierung für 15-mm-Rohr (9 mm Wand) klemmt auf den Blenden-Wulst
+
 
 # Kinder und Erwachsene: Kiste sitzt mit Boxenflansch oben auf dem Stativ (kein Hängewinkel)
 KIND_FENSTERMITTE = 900       # Höhe Fenstermitte über Boden

@@ -10,7 +10,7 @@ from build123d import Cylinder, Pos, Rot, extrude
 
 import modell as M
 import parameter as P
-import pult as PU
+import seitenkonsole as SK
 from modell import quader
 
 
@@ -41,16 +41,11 @@ def schwalben_fuge():
             _ausschnitt(rechts, t - 1, t + 25, y0, y1, z1=P.PLATTE_DICKE + 0.5))
 
 
-def knopf_stueck():
-    """Mittleres Knopfloch (START) aus der schrägen Knopfleiste des Pults."""
-    (y0, z0), (y1, z1) = P.PULT_PROFIL[1], P.PULT_PROFIL[2]
-    b = P.KNOPF_ABSTAND / 2 + 2
-    return _ausschnitt(PU.gehaeuse(), -b, b, y0 - 1, y1 + 1, z0 - 12, z1 + 4)
-
-
-def kabelkanal_stueck():
-    """40 mm vom äußeren Kabelkanal: passen USB, 5 V und 19 V hinein, rastet die Lippe?"""
-    return M.kabelkanal() & quader(-2000, 2000, -2000, 2000, 0, 40)
+def bedien_stueck():
+    """Front der Steuerung, 8 mm tief, Front aufs Bett: Knopflöcher, Joystick-Loch mit Schraublöchern, Schriftzug."""
+    f = Rot(90, 0, 0) * (SK.steuer_modul()[0] & quader(-100, 100, -1, 8, -1000, 1000))
+    bb = f.bounding_box()
+    return Pos(-bb.center().X, -bb.center().Y, -bb.min.Z) * f
 
 
 LOGO_TEST_D = 50
@@ -67,32 +62,14 @@ def logo_gravur(d=LOGO_TEST_D):
 
 
 def pruefteile():
-    """(Dateiname, Form, Anzahl, was prüfen)"""
-    links, rechts = schwalben_fuge()
+    """(Dateiname, Form, Anzahl, was prüfen) – Phase 2: modularer Sensorkäfig. Phase 1 liegt im Backup."""
+    import kaefig as K
+    schacht, modul = K.pruefstueck()
     return [
-        ("1_Sensor_Tasche", sensor_tasche(), 1,
-         "Sensor einlegen: sitzt er stramm und bündig, steckt die LED im Loch, ist das Lichtloch frei, passt die "
-         f"Schraube {P.SCHRAUBE_SENSOR[0]}×{P.SCHRAUBE_SENSOR[1]}? Übersprechen später mit dem ganzen Testblock "
-         "(ausgabe/druck/Prototyp_Testblock.stl)."),
-        ("2_Huelsen_Ecke", huelsen_ecke(), 1,
-         f"Alu-Rohr {P.PFOSTEN}×{P.PFOSTEN} einstecken: leicht saugend, nicht wackelig. "
-         "Passt eine Sensorader durch den Schlitz unten in der Hülse?"),
-        ("3_Schwalbe_links", links, 1,
-         "Mit 3_Schwalbe_rechts zusammenstecken: geht mit Daumendruck, ohne Spalt (wird später verklebt)."),
-        ("3_Schwalbe_rechts", rechts, 1, "siehe 3_Schwalbe_links"),
-        ("4_Knopf_Stueck", knopf_stueck(), 1,
-         f"Arcade-Knopf einschrauben (Loch {P.KNOPF_LOCH} mm). Unter der Platte messen: ist Knopf + "
-         f"Mikroschalter höchstens {P.KNOPF_TIEFE} mm tief?"),
-        ("5_Kabelkanal_Stueck", kabelkanal_stueck(), 1,
-         "USB-Kabel, 5-V-Kabel und 19-V-Kabel einlegen: passen alle drei, halten die Rastlippen sie fest?"),
-        ("6_Nest_Teil1_Wagos", M.nest_teile()[0], 1,
-         "Endteil (später 2× gebraucht). Wago 221-415 einlegen: liegen sie ohne Klemmen in den Taschen, "
-         "kommt man an die Einlässe und Hebel?"),
-        ("6_Nest_Teil2_Board", M.nest_teile()[1], 1,
-         "Endteil (später 2× gebraucht). Breakout-Board mit Pico und Wagos einlegen: passt alles, "
-         "lassen sich beide Nest-Teile am Schwalbenschwanz zusammenstecken (später verkleben)?"),
-        ("7_Logo_Gravur", logo_gravur(), 1,
-         f"Logo-Gravur des Deckels, verkleinert auf Ø {LOGO_TEST_D} mm (Deckel: Ø {P.DECKEL_LOGO_D}). Liegt kopfüber: "
-         f"bis {P.DECKEL_GRAVUR} mm schwarz, dann Filamentwechsel auf Weiß. Sind die weißen Linien sauber und "
-         "geschlossen, deckt Weiß über Schwarz?"),
+        (schacht[0], schacht[1], 1,
+         "Stück Gitter mit einem Schacht. Mit 2 Schrauben 4 × 16 auf ein Reststück Holz schrauben."),
+        (modul[0], modul[1], 1,
+         "Echten Sensor von unten in die Tasche schieben: klemmt er leicht, sitzt die LED mittig unter dem Kanal, "
+         "kommt das Kabel hinten raus? Dann Modul in den Schacht: gleitet es rein ohne zu wackeln? "
+         "Lasche mit 4 × 16 anschrauben: kommt der Akkuschrauber neben dem Hals an die Schraube?"),
     ]

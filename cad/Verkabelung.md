@@ -9,7 +9,7 @@
   Liegt unter dem Messfenster, keine Faust kommt hin.
 - **Nest oben** (gleiches Druckteil): nur Wagos für die Sender (5V 2× links + 3× rechts, GND 2× links + 3× rechts).
 - **Kabelkanäle** direkt neben den Sensorhaltern, mit Einführschlitz je Halter und Rastlippe.
-  Sensorkabel (25 cm) reichen ohne Verlängerung (längster Weg ca. 22 cm).
+  Sensorkabel (25 cm) reichen bis auf 2 Adern; diese brauchen eine Verlängerung (Wago 221-412 + Litze): schwarz Empfänger B7 (22 cm), schwarz Sender B1 (22 cm).
 - **Kabelführung**: rechtwinklig und in festen Höhen, keine Ader berührt eine andere. Wago-Einlässe zeigen nach
   außen (5V-Reihe nach hinten, GND-Reihe nach vorne). Adern zur abgewandten Reihe laufen über die Wagos hinweg
   und kommen von der anderen Seite. USB und Netzteil liegen flach hinter dem Nest.

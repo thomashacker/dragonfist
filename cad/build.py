@@ -11,8 +11,9 @@ Erzeugt alles neu:  python build.py
 import math
 from pathlib import Path
 
-from build123d import Pos, export_gltf, export_step, export_stl
+from build123d import Pos, Rot, export_gltf, export_step, export_stl
 
+import laufzeit as LZ
 import elektronik as E
 import modell as M
 import parameter as P
@@ -54,12 +55,19 @@ druckteile += [(f"Elektronik_Nest_Teil{i}", n, 2) for i, n in enumerate(M.nest_t
 deckel_logo, deckel_flach = M.deckel_druck(), M.deckel_druck(False)
 druckteile += [("Deckel_Teil1", deckel_logo[0], 2), ("Deckel_Teil2_Logo_unten", deckel_logo[1], 1),
                ("Deckel_Teil2_ohne_Logo_oben", deckel_flach[1], 1)]
-import pult as PU  # noqa: E402
-druckteile += [("Pult_Gehaeuse", PU.gehaeuse(), 1), ("Pult_Boden", PU.boden(), 1)]
+import seitenkonsole as SK  # noqa: E402
+druckteile += [(n, f, 1) for n, f in SK.druckteile()]
 import schilder as SCH  # noqa: E402
 druckteile += [(n, f, 1) for n, f in SCH.druckteile()]
-druckteile += [(f"Kabelkanal_Teil{i}", Pos(0, 0, 0) * k, 1) for i, k in enumerate(M.kabelkanal_teile(), 1)]
-druckteile.append(("Prototyp_Testblock", M.testblock(), 2))
+import kaefig as KF  # noqa: E402
+druckteile += [(n, f, k) for n, f, k in KF.modul_druckteile()]
+druckteile += [(n, f, 2) for n, f in KF.hauben_druck()]
+KF.werkzeug_pruefen(M.sensorplatte())
+import transport as TR  # noqa: E402
+import stromdose as SD  # noqa: E402
+import werkzeug as WZ  # noqa: E402
+druckteile += [(n, f, 1) for n, f in TR.druckteile() + SD.druckteile()]
+LZ.schritt("Druckteile bauen")
 
 zeile("=== Druckteile (flach auf dem Gitter drucken, Türmchen nach oben"
       + ("; Lippe braucht Stützen" if P.MIT_LIPPE else ", ohne Stützen") + ") ===")
@@ -72,10 +80,28 @@ for name, form, anzahl in druckteile:
     gramm_gesamt += g * anzahl
     if name.startswith(('Sensorplatte', 'Elektronik_Nest', 'Deckel')):
         gramm_kaefig += g * anzahl
-    zeile(f"{ok(passt)}{name}: {bb.X:.0f} x {bb.Y:.0f} x {bb.Z:.0f} mm, {anzahl}x drucken, ca. {g:.0f} g")
+    auflage, ueber, bruecke = WZ.druckbar(form)
+    dicht, koerper = form.is_valid, len(form.solids())
+    zeile(f"{ok(passt and dicht and ueber <= WZ.UEBERHANG_MAX)}{name}: {bb.X:.0f} x {bb.Y:.0f} x {bb.Z:.0f} mm, "
+          + ("" if dicht else "NICHT DICHT, ") + (f"{koerper} Körper, " if koerper > 1 else "") + f"{anzahl}x drucken, "
+          f"ca. {g:.0f} g, Auflage {auflage:.0f} cm²" + (f", Überhang {ueber:.0f} cm²" if ueber > 0.5 else "")
+          + (f", Brücken {bruecke:.0f} cm²" if bruecke > 0.5 else ""))
     export_stl(form, str(DRUCK / f"{name}.stl"), tolerance=0.02, angular_tolerance=0.1)
 zeile(f"   Filament gesamt ca. {gramm_gesamt:.0f} g, davon Käfig {gramm_kaefig:.0f} g; mit Reserve für Fehldrucke "
       f"{gramm_gesamt * RESERVE_FEHLDRUCK:.0f} g = {math.ceil(gramm_gesamt * RESERVE_FEHLDRUCK / 1000)} Rollen à 1 kg")
+LZ.schritt("Druckteile prüfen + STL")
+
+zeile()
+zeile("=== Spiegelung oben/unten ===")
+for z in KF.spiegel_pruefen():
+    zeile(z)
+zeile()
+zeile("=== Werkzeug an die Schrauben (Bit 25 mm, Halter Ø 13 mm) ===")
+for z in WZ.ERGEBNIS:
+    zeile(z)
+for w in sorted({w for w in WZ.ERGEBNIS.values() if w}):
+    zeile(f"   Spezialwerkzeug: {w}")
+LZ.schritt("Spiegelung, Werkzeug")
 
 # ---------------------------------------------------------------------------
 # Prüfdruck: Ausschnitte der echten Teile, vor dem großen Druck mit den echten Bauteilen testen
@@ -115,15 +141,18 @@ Passt ein Stück nicht: messen, Wert in `parameter.py` ändern (Zeilen mit `# ME
 3. Display, Jetson-Lochabstand, Boxenflansch nachmessen (stehen ebenfalls mit `# MESSEN` in `parameter.py`).
 4. Erst dann die Endteile aus `ausgabe/druck/` drucken (ca. {gramm_gesamt:.0f} g).
 """, encoding="utf-8")
+LZ.schritt("Prüfdruck")
 
 # ---------------------------------------------------------------------------
 # Aufbauten
 # ---------------------------------------------------------------------------
 kind, k_info = M.aufbau_kinder()
 erw, e_info = M.aufbau_erwachsene()
+LZ.schritt("Aufbauten bauen")
 for name, comp in (("Aufbau_Kinder", kind), ("Aufbau_Erwachsene", erw)):
     export_step(comp, str(AUS / f"{name}.step"))
     export_gltf(comp, str(AUS / f"{name}.glb"), binary=True, linear_deflection=0.5, angular_deflection=0.3)
+LZ.schritt("Aufbauten exportieren (STEP, glb)")
 
 # ---------------------------------------------------------------------------
 # Prüfungen
@@ -185,6 +214,7 @@ zeile()
 zeile(f"=== Zuschnitt (Leimholz Kiefer {T} mm, im Baumarkt sägen lassen) ===")
 zeile(f"   4x  Brett (oben, unten, Seiten) {P.BRETT[0]} x {P.BRETT[1]}")
 
+LZ.schritt("Maße, Strahlen, Höhen")
 zeile()
 zeile("=== Elektronik ===")
 weg = E.kabellaenge_max()
@@ -193,8 +223,21 @@ zeile(f"{ok(not kurz)}Längster Adernweg Sensor -> Nest ca. {weg:.0f} mm, Sensor
       f"Reserve {E.RESERVE} mm" + (f": {len(kurz)} Adern brauchen eine Verlängerung" if kurz else ""))
 for name, laenge in kurz:
     zeile(f"      {name}: {laenge:.0f} mm")
+import seitenkonsole as SK  # noqa: E402
+for gut, text in SK.pruefungen():
+    zeile(f"{ok(gut)}{text}")
 zeile(f"{ok(not E.ENGSTELLEN)}Kabelführung: {len(E.adern_wege())} Leitungen, "
       f"{len(E.ENGSTELLEN)} berühren eine andere")
+LZ.schritt("Kabellängen, Konsole, Aderverlegung")
+import pruefen as PR  # noqa: E402
+durch, kreuz = PR.kabel_pruefen()
+LZ.schritt("Kabelprüfung")
+zeile(f"{ok(not durch and not kreuz)}Kabel gegen Bauteile und Kabel: {len(PR.kabel_wege())} Kabel, "
+      f"{len(durch)} gehen durch ein Bauteil, {len(kreuz)} Paare durchdringen sich")
+for k, t, a in durch:
+    zeile(f"      {k} durch {t} (Mitte {a} mm von der Wand)")
+for a, b in kreuz:
+    zeile(f"      {a} durch {b}")
 wb = E.wago_bedarf()
 for platte in ("unten", "oben"):
     zeile(f"   Wago {platte}: 5V {E._wago_text(platte, '5V')}, GND {E._wago_text(platte, 'GND')}")
@@ -206,7 +249,10 @@ for art, n in E.schrauben_anzahl().items():
 (AUS / "Bericht.txt").write_text("\n".join(bericht), encoding="utf-8")
 (Path(__file__).parent / "Verkabelung.md").write_text(E.verkabelung_md(), encoding="utf-8")
 (AUS / "Verkabelung.svg").write_text(E.verkabelung_svg(), encoding="utf-8")
+import steckplan  # noqa: E402
+steckplan.export()
 (AUS / "pins.json").write_text(E.pins_json(), encoding="utf-8")
+LZ.schritt("Wago, Verkabelung, Steckplan")
 
 # ---------------------------------------------------------------------------
 # Einkaufsliste (wird bei jedem Lauf aus den Parametern neu geschrieben)
@@ -290,36 +336,41 @@ Die Sensorkabel reichen bis zum Pico, **keine Verlängerung nötig**. Wie alles 
 
 Strom: max. {E.led_strom_a():.1f} A, Firmware begrenzt auf {P.LED_HELLIGKEIT:.0%} → ca. {E.led_strom_a() * P.LED_HELLIGKEIT:.1f} A. Das {P.NETZTEIL_A:.0f}-A-Netzteil reicht.
 
-## Bedienpult (oben auf der Kiste)
+## Seitenkonsole (links an der Kiste)
 | Teil | Menge | ca. Preis | Link |
 |---|---|---|---|
 | {haken('amazon')}7"-HDMI-Display ELECROW 1024×600, Touch, USB-Strom (Maß im Modell {P.DISPLAY[0]}×{P.DISPLAY[1]} mm – nachmessen) | 1 | 47 € | Amazon |
 | {haken('amazon')}Kabel DisplayPort → HDMI, 0,9 m (Amazon Basics, Jetson hat nur DisplayPort) | 1 | 9 € | Amazon |
-| {haken('amazon')}USB-Hub 4 Port (Sabrent HB-UM43) – Display + Pico direkt an den Jetson, Encoder + Lautsprecher an den Hub | 1 | 9 € | Amazon |
+| {haken('amazon')}USB-Hub 4 Port (Sabrent HB-UM43) – **nicht eingebaut**: Display-Touch, Pico, Encoder und Lautsprecher stecken direkt in den 4 USB-Buchsen des Jetson | 1 | 9 € | Amazon |
 | {haken('amazon')}Arcade-Knöpfe 30 mm + **USB-Encoder** (Set, lötfrei, Steckkabel) – {len(P.KNOEPFE)} Knöpfe: {", ".join(P.KNOEPFE)}, dazu der Joystick aus dem Set | 1 Set | 25 € | Amazon: EG STARTS USB-Encoder + Joystick + 10 LED-Knöpfe 5 V (Joystick bleibt übrig) |
-| {haken('amazon')}USB-Lautsprecher HuaLiSiJi 3 W ({P.LAUTSPRECHER[0]}×{P.LAUTSPRECHER[1]}×{P.LAUTSPRECHER[2]} mm, eigene USB-Soundkarte) – steht **außen** rechts neben dem Pult, 2 Schrauben 2,5×16 durch die Ösen ins Brett | 1 | 17 € | Amazon |
-| {haken('amazon')}Schrauben M3×10 (Gehäuse an Boden) + M2.5×6 (Jetson) | 4 + 4 | 3 € | Baumarkt |
+| {haken('amazon')}USB-Lautsprecher HuaLiSiJi 3 W ({P.LAUTSPRECHER[0]}×{P.LAUTSPRECHER[1]}×{P.LAUTSPRECHER[2]} mm, eigene USB-Soundkarte) – liegt mit dem Gitter nach unten auf 4 Sockeln über den Bodenschlitzen im Technik-Kästchen, die 4 Ohren mit Holzschrauben 2,5 × 16 festschrauben | 1 | 17 € | Amazon |
+| {haken('amazon')}Schrauben M2,5 × 6 (Display in die Dome) + M3 × 10 (Jetson-Deckel auf die Tasche) + Blechschraube 4 × 16 (Joystick-Platte, von vorne in 4 gedruckte Klötze) | 4 + 4 + 4 | 3 € | Amazon-Bestellung |
 | ✅ Jetson **Orin** Nano Developer Kit (P3766 geprüft) | vorhanden | – | – |
 | {haken('jetson_netzteil')}Netzteil für den Jetson Orin Nano: **19 V**, ≥ 2,4 A (65-W-Laptopnetzteil 19 V / 3,42 A passt), Hohlstecker **5,5 × 2,5 mm**, **Mitte = Plus** – passt zum vorhandenen Orin Nano (P3766) | 1 | ca. 15–20 € | noch kaufen |
 | {haken('jetson_sd')}microSD-Karte für den Jetson: **mind. 64 GB, besser 128 GB, UHS-I U3 / A2** (z. B. SanDisk Extreme oder Samsung PRO Plus) – Markenkarte, keine No-Name | 1 | ca. 15–20 € | Elektronikmarkt / Amazon |
 
-Das Pult-Gehäuse ist {P.PULT_BREITE}×{P.PULT_TIEFE}×{max(z for _, z in P.PULT_PROFIL)} mm (Drucker mit mind. 180 mm Bauhöhe, Knopfleiste mit Stützen).
-Kabel außen: USB (Pico → Jetson), 5 V (Netzteil → Kiste) und 19 V (Jetson-Netzteil) laufen im **gedruckten Kabelkanal** hinten am linken Seitenbrett (2 Teile, Rastlippe). Vom Boden bis zur Kiste: Netzkabel mit **Klett-Kabelbindern** am Stativrohr (1 Pack, ca. 4 €, Baumarkt).
+Drei Kästchen, je 70 mm tief, mit der Front aufs Bett drucken (keine Stützen).
+Kabel außen: USB (Pico → Jetson), 5 V (Netzteil → Kiste) und 19 V (Jetson-Netzteil) verlassen die Kiste hinten links; USB und 19 V laufen hinter der Kiste nach links und hinten unten ins Technik-Kästchen. Vom Boden bis zur Kiste: Netzkabel mit **Klett-Kabelbindern** am Stativrohr (1 Pack, ca. 4 €, Baumarkt).
+
+| Befestigung der Konsole | Menge | ca. Preis | Link |
+|---|---|---|---|
+| ✅ Holzschraube **4 × 50** wie am Rahmen – alle drei Kästchen von vorne an die Wand (Display und Steuerung je 4, Technik 3 in den Füßen unten, oben halten 5 Stifte; Kopf sitzt {SK.TIEFE - SK.BODEN:.0f} mm tief im Rohr, ohne Vorbohren wie am Rahmen) + 4 für den Griff | 15 | – | vorhanden |
+| Bit **T20** (Strüber 4 × 50) mit Verlängerung oder Schraubendreher, Klinge ≥ {SK.TIEFE - SK.BODEN + 5:.0f} mm, Schaft dünner als {SK.SENK[0]} mm (Akkuschrauber-Futter passt nicht ins Rohr) | 1 | – | vorhanden |
 
 ## Sensorkäfig
 | Teil | Menge | ca. Preis | Link |
 |---|---|---|---|
 | {haken('alurohr')}Alu-Vierkant**rohr** {P.PFOSTEN}×{P.PFOSTEN}×1 mm (Kaiserthal), 1 m → je Stange 2× {M.pfosten_laenge():.0f} mm, ergibt {len(M.pfosten_xy())} Pfosten | {-(-len(M.pfosten_xy()) // (1000 // (M.pfosten_laenge() + 2)) ):.0f} Stangen | 3,75 € / Stange | Hornbach Art.-Nr. 6368969 (Berlin-Weißensee, im Markt abholen) |
-| {haken('amazon')}Halbrundschraube {P.SCHRAUBE_GITTER[0]}×{P.SCHRAUBE_GITTER[1]} (Gitter, Nest, Kabelkanal ans Holz) | {schr['Schraube Gitter'] + schr['Schraube Nest'] + schr['Schraube Kabelkanal']} | – | Baumarkt |
-| {haken('amazon_schraube25')}Holzschraube {P.SCHRAUBE_SENSOR[0]}×{P.SCHRAUBE_SENSOR[1]} **Halbrund-/Linsenkopf**, kein Senkkopf (Sensoren + Deckel, ins Holz) | {schr['Schraube Sensor'] + schr['Schraube Deckel']} + Reserve | 6,63 € (50 Stück) | [Amazon: DIN 96 Edelstahl 2,5×16](https://www.amazon.de/dp/B0F1YF4CH5) |
+| {haken('amazon')}Halbrundschraube {P.SCHRAUBE_GITTER[0]}×{P.SCHRAUBE_GITTER[1]} (Gitter, Module, Nest, Deckel) | {schr['Schraube Gitter'] + schr['Schraube Modul'] + schr['Schraube Nest'] + schr['Schraube Deckel']} | – | Baumarkt |
+| ~~Holzschraube 2,5×16 für Sensoren~~ – Phase 2: Sensoren sitzen in Modulen, keine kleinen Schrauben mehr | 0 | – | – |
 | {haken('amazon')}Sekundenkleber (die zwei Hälften jeder Sensorplatte am Schwalbenschwanz verkleben) | 1 | 3 € | Baumarkt |
-| {haken('drucker')}Filament PLA 1,75 mm – **schwarz** für Sensorplatten/Testblock (IR-dicht), **weiß** für Pult, Deckel, Kabelkanal, Nest (Sensorplatte {n_platte} Teile je 2×, Deckel {n_platte} Teile je 2× – Logo nur unten, Nest 2×, Testblock 2×) | ca. {gramm_gesamt:.0f} g (Käfig {gramm_kaefig:.0f} g), mit {RESERVE_FEHLDRUCK - 1:.0%} Reserve für Fehldrucke {gramm_gesamt * RESERVE_FEHLDRUCK:.0f} g = **{math.ceil(gramm_gesamt * RESERVE_FEHLDRUCK / 1000)} Rollen** | 20 € / Rolle | beliebig |
+| {haken('drucker')}Filament PLA 1,75 mm – **schwarz** für Sensorplatten/Testblock (IR-dicht), **weiß** für Konsole, Deckel, Nest (Sensorplatte {n_platte} Teile je 2×, Deckel {n_platte} Teile je 2× – Logo nur unten, Nest 2×, Testblock 2×) | ca. {gramm_gesamt:.0f} g (Käfig {gramm_kaefig:.0f} g), mit {RESERVE_FEHLDRUCK - 1:.0%} Reserve für Fehldrucke {gramm_gesamt * RESERVE_FEHLDRUCK:.0f} g = **{math.ceil(gramm_gesamt * RESERVE_FEHLDRUCK / 1000)} Rollen** | 20 € / Rolle | beliebig |
 
 ## Holz (Leimholz Kiefer {T} mm, im Baumarkt zuschneiden lassen)
 | Teil | Menge | Maß | Link |
 |---|---|---|---|
-| ✅ **gekauft (14.11.)** – Bretter Leimholz {T} mm, fertig zugeschnitten (oben, unten, links, rechts + 1 Reserve für Probeanstrich/Pult) | 5 | {P.BRETT[0]} × {P.BRETT[1]} mm | Baumarkt |
-| ✅ **gekauft (14.11.)** – Acryl-Buntlack schwarz seidenmatt 750 ml (ganze Kiste, Rest für Pult) · Schleifpapier 120 + 180 · Malerset (Pinsel, Rolle, Krepp) | 1 | – | Baumarkt |
+| ✅ **gekauft (14.11.)** – Bretter Leimholz {T} mm, fertig zugeschnitten (oben, unten, links, rechts + 1 Reserve für Probeanstrich) | 5 | {P.BRETT[0]} × {P.BRETT[1]} mm | Baumarkt |
+| ✅ **gekauft (14.11.)** – Acryl-Buntlack schwarz seidenmatt 750 ml (ganze Kiste) · Schleifpapier 120 + 180 · Malerset (Pinsel, Rolle, Krepp) | 1 | – | Baumarkt |
 | {haken('amazon')}Holzschraube {P.SCHRAUBE_RAHMEN[0]}×{P.SCHRAUBE_RAHMEN[1]} (Seitenbrett in Brett oben/unten) | {schr['Schraube Rahmen']} | – | Baumarkt |
 | {haken('amazon')}Holzleim (Ecken zusätzlich verleimen) | 1 | 4 € | Baumarkt |
 
@@ -360,6 +411,10 @@ Software (Anzeige, Rangliste) – kommt erst, wenn die Hardware läuft
 import stufen  # noqa: E402
 import wokwi  # noqa: E402
 
+LZ.schritt("Einkaufsliste")
 stufen.export_stufen()
+LZ.schritt("Baustufen (glb für Fabrik und Blender)")
 wokwi.export()
+LZ.schritt("Wokwi")
+LZ.speichern(AUS)
 print(f"\nFertig -> {AUS}")

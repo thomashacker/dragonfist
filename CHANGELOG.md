@@ -3,6 +3,23 @@
 Every pull request to `main` bumps `VERSION` and adds an entry here.
 Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), versions: [SemVer](https://semver.org/lang/de/).
 
+## [1.7.0] – 2026-12-03
+
+### Added
+- CAD Phase 2: modularer Sensorkäfig (`cad/kaefig.py`) mit zwei Modulformen, gravierter Kennung 1/2, Nest-Rahmen, Wago-Hauben und Pico-Deckel
+- Seitenkonsole (`cad/seitenkonsole.py`) statt Bedienpult: Display-, Steuer- und Technik-Kästchen, Jetson aus dem NVIDIA-Modell (lokal), Kabel zu Display, Encoder, Knöpfen und Jetson
+- Transportteile (`cad/transport.py`, `cad/stromdose.py`): Griff, Netzteil-Kasten mit Schubladen, Blenden mit Polster, Boxenflansch mit Stativbolzen
+- Kabelprüfung im Build: kein Kabel durch ein Bauteil, Durchdringungen zwischen Kabeln werden gemeldet; Dichtheitsprüfung jedes Druckteils
+- Laufzeitmessung je Build-Schritt (`cad/laufzeit.py`), Profiling (`cad/profil.py`), BREP-Zwischenspeicher (`cad/zwischenspeicher.py`)
+- `kabel.json` mit allen Kabelwegen für den Verkabelungsplan in der Schmuhlschen Fabrik
+
+### Changed
+- Kabelverlegung im Nest kennt Kanalwände, Dome, Schraubklemmen und Pico-Deckel; Pico-Adern auf der anderen Board-Seite laufen um das Board herum
+- Stützen der Wago-Hauben stehen dort, wo keine Ader läuft
+- USB-Encoder sitzt hinten an der Holzwand, sein USB-B-Stecker trifft den START-Knopf nicht mehr
+- Netzteilkabel laufen durch die Kabelkerben der Schubladen zur Kiste
+- Build etwa viermal schneller bei gleichem Ergebnis
+
 ## [1.6.0] – 2026-12-01
 
 ### Added

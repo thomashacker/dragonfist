@@ -1,6 +1,6 @@
 # Prüfdruck – zuerst drucken, dann erst alles andere
 
-*Automatisch erzeugt von `build.py`. Dateien: `ausgabe/pruefdruck/`. Zusammen ca. 87 g PLA oder PETG,
+*Automatisch erzeugt von `build.py`. Dateien: `ausgabe/pruefdruck/`. Zusammen ca. 12 g PLA oder PETG,
 gleiche Einstellungen wie später für die Endteile (0,2 mm Schicht, 3 Wände, 20 % Füllung, ohne Stützen).*
 
 Jedes Stück ist ein Ausschnitt aus dem echten Teil – gleiche Maße, gleiche Passungen.
@@ -8,18 +8,11 @@ Passt ein Stück nicht: messen, Wert in `parameter.py` ändern (Zeilen mit `# ME
 
 | Datei | Anzahl | Größe | Was prüfen |
 |---|---|---|---|
-| `1_Sensor_Tasche.stl` | 1× | 23 × 25 × 33 mm | Sensor einlegen: sitzt er stramm und bündig, steckt die LED im Loch, ist das Lichtloch frei, passt die Schraube 2.5×16? Übersprechen später mit dem ganzen Testblock (ausgabe/druck/Prototyp_Testblock.stl). |
-| `2_Huelsen_Ecke.stl` | 1× | 38 × 38 × 19 mm | Alu-Rohr 9.9×9.9 einstecken: leicht saugend, nicht wackelig. Passt eine Sensorader durch den Schlitz unten in der Hülse? |
-| `3_Schwalbe_links.stl` | 1× | 33 × 16 × 4 mm | Mit 3_Schwalbe_rechts zusammenstecken: geht mit Daumendruck, ohne Spalt (wird später verklebt). |
-| `3_Schwalbe_rechts.stl` | 1× | 25 × 16 × 4 mm | siehe 3_Schwalbe_links |
-| `4_Knopf_Stueck.stl` | 1× | 44 × 106 × 31 mm | Arcade-Knopf einschrauben (Loch 28 mm). Unter der Platte messen: ist Knopf + Mikroschalter höchstens 33 mm tief? |
-| `5_Kabelkanal_Stueck.stl` | 1× | 16 × 24 × 40 mm | USB-Kabel, 5-V-Kabel und 19-V-Kabel einlegen: passen alle drei, halten die Rastlippen sie fest? |
-| `6_Nest_Teil1_Wagos.stl` | 1× | 116 × 59 × 10 mm | Endteil (später 2× gebraucht). Wago 221-415 einlegen: liegen sie ohne Klemmen in den Taschen, kommt man an die Einlässe und Hebel? |
-| `6_Nest_Teil2_Board.stl` | 1× | 181 × 59 × 10 mm | Endteil (später 2× gebraucht). Breakout-Board mit Pico und Wagos einlegen: passt alles, lassen sich beide Nest-Teile am Schwalbenschwanz zusammenstecken (später verkleben)? |
-| `7_Logo_Gravur.stl` | 1× | 58 × 58 × 2 mm | Logo-Gravur des Deckels, verkleinert auf Ø 50 mm (Deckel: Ø 96). Liegt kopfüber: bis 0.8 mm schwarz, dann Filamentwechsel auf Weiß. Sind die weißen Linien sauber und geschlossen, deckt Weiß über Schwarz? |
+| `Pruef_Schacht.stl` | 1× | 56 × 44 × 7 mm | Stück Gitter mit einem Schacht. Mit 2 Schrauben 4 × 16 auf ein Reststück Holz schrauben. |
+| `Pruef_Modul.stl` | 1× | 28 × 25 × 33 mm | Echten Sensor von unten in die Tasche schieben: klemmt er leicht, sitzt die LED mittig unter dem Kanal, kommt das Kabel hinten raus? Dann Modul in den Schacht: gleitet es rein ohne zu wackeln? Lasche mit 4 × 16 anschrauben: kommt der Akkuschrauber neben dem Hals an die Schraube? |
 
 ## Reihenfolge
 1. Sensoren (Adafruit) messen: Gehäuse, LED-Kuppe, Befestigungsloch → `parameter.py` → neu bauen → **dann** drucken.
 2. Prüfteile drucken, mit den echten Teilen testen, Maße anpassen.
 3. Display, Jetson-Lochabstand, Boxenflansch nachmessen (stehen ebenfalls mit `# MESSEN` in `parameter.py`).
-4. Erst dann die Endteile aus `ausgabe/druck/` drucken (ca. 1405 g).
+4. Erst dann die Endteile aus `ausgabe/druck/` drucken (ca. 2471 g).

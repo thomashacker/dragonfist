@@ -12,7 +12,9 @@ from pathlib import Path
 from build123d import Compound, Pos, export_gltf
 
 import elektronik as E
-import pult as PU
+import schilder as S
+import seitenkonsole as SK
+import transport as T
 import modell as M
 import parameter as P
 
@@ -49,14 +51,24 @@ def _druckteile_flach(versatz):
     for i, d in enumerate(M.deckel_druck(), 1):
         d = M.teil(d, f"[10] Deckel Teil {i} (2x drucken)", "deckel")
         teile.append(_kopie(d, versatz=(x0 + (i - 1.5) * 40, y0 + 330, 0)))
-    teile.append(_kopie(M.teil(PU.gehaeuse(), "[10] Pult Gehäuse (1x, mit Stützen)", "deckel"),
-                        versatz=(x0 + 280, y0, 0)))
-    teile.append(_kopie(M.teil(PU.boden(), "[10] Pult Boden (1x)", "druck"), versatz=(x0 + 280, y0 + 230, 0)))
+    for i, (name, f) in enumerate(SK.druckteile()):
+        teile.append(_kopie(M.teil(f, f"[10] {name.replace('_', ' ')} (1x, Front unten)", "deckel"),
+                            versatz=(x0 + 300, y0 + i * 200, 0)))
     return teile
 
 
+def _konsole():
+    """Konsole mit Kabeln; der Jetson-Kasten fällt weg, wenn das NVIDIA-Modell lokal liegt (eigene Stufe)."""
+    jetson = SK.JETSON_STEP.exists()
+    return [t for t in SK.teile() if not (jetson and t.label == "Jetson")] + SK.kabel()
+
+
+GROB = {"13_Jetson": (1.0, 0.5)}             # Herstellermodelle grob tesselieren: kleine Datei, gleiche Form
+
+
+KAEFIG = ("Sensorplatte", "Pfosten", "Sensormodul", "Nest ")
 ELEKTRONIK = ("Elektronik-Nest", "Schraubklemmen", "Raspberry", "Wago", "Ader", "Zuleitung", "USB", "5-V",
-              "19-V", "Kabelkanal")
+              "19-V")
 
 
 def stufen():
@@ -65,14 +77,19 @@ def stufen():
     return {
         "1_Rahmen": _auswahl(rahmen, ("Brett", "Seitenbrett")),
         "2_Lichtsensoren": _auswahl(rahmen, ("Sender", "Empfänger", "IR-Strahl")),
-        "3_Sensorkaefig": _auswahl(rahmen, ("Sensorplatte", "Pfosten")),
+        "3_Sensorkaefig": _auswahl(rahmen, KAEFIG),
         "4_Schrauben": _auswahl(kaefig, ("Schraube",)),
         "5_Elektronik_und_Kabel": _auswahl(kaefig, ELEKTRONIK),
         "6_LEDs_und_Deckel": _auswahl(rahmen, ("LED-", "Deckel")),
-        "7_Bedienpult": _auswahl(PU.pult_teile(), ("",)),
+        "7_Seitenkonsole": _auswahl(_konsole(), ("",)),
+        "13_Jetson": SK.jetson_modell(),
+        # Schild: Lage unter der Konsole geschätzt, Nutzer hat es dort angeschraubt
+        "12_Transport": _auswahl(T.teile() + T.netzteile() + T.isolierungen() + [
+            M.flansch(0, M.TIEFE / 2, 0), M.stativ_bolzen(0, M.TIEFE / 2, 0)] + S.unter_konsole(
+            M.AUSSEN_W, SK._mitte("technik"), SK.TECHNIK_Z[0] - SK.FUSS[1] - 14), ("",)),
         "8_Gitter_ohne_Pfosten": _auswahl(rahmen, ("Sensorplatte",), (ABSTAND, 0, 0), "[8] "),
         "9_Kaefig_mit_Sensoren_und_Kabeln": _auswahl(
-            kaefig, ("Sensorplatte", "Pfosten", "Sender", "Empfänger", "IR-Strahl", "Schraube Sensor",
+            kaefig, KAEFIG + ("Sender", "Empfänger", "IR-Strahl", "Schraube Sensor",
                      "Schraube Gitter", "Schraube Nest") + ELEKTRONIK, (2 * ABSTAND, 0, 0), "[9] "),
         "10_Druckteile_flach": _druckteile_flach((3 * ABSTAND, 0, 0)),
         # unteres Nest mit Pico, Wagos und den Adern-Enden, frei daneben
@@ -85,9 +102,16 @@ def stufen():
 
 
 def export_stufen():
+    import time
+    uhr = time.perf_counter()
+    alle = stufen()
+    print(f"Stufen bauen: {time.perf_counter() - uhr:.1f} s")
     for alt in ZIEL.glob("*.glb"):          # entfernte Stufen sollen auch in Blender verschwinden
-        alt.unlink()
-    for name, teile in stufen().items():
+        if alt.stem not in alle:
+            alt.unlink()
+    for name, teile in alle.items():
+        if not teile:
+            continue
         # gleiche Namen durchnummerieren, damit Blender sie sauber auseinanderhält
         anzahl = {}
         for t in teile:
@@ -97,10 +121,25 @@ def export_stufen():
             if anzahl[t.label] > 1:
                 n = zaehler[t.label] = zaehler.get(t.label, 0) + 1
                 t.label = f"{t.label} {n:02d}"
-        datei = ZIEL / f"{name}.glb"
-        export_gltf(Compound(children=teile, label=name), str(datei), binary=True,
-                    linear_deflection=0.2, angular_deflection=0.2)
-        print(f"{name}: {len(teile)} Teile -> {datei}")
+        datei, neu = ZIEL / f"{name}.glb", ZIEL / f"{name}.neu.glb"
+        lin, ang = GROB.get(name, (0.2, 0.2))
+        uhr = time.perf_counter()
+        export_gltf(Compound(children=teile, label=name), str(neu), binary=True,
+                    linear_deflection=lin, angular_deflection=ang)
+        neu.replace(datei)                  # erst fertig schreiben, dann tauschen: Viewer sehen nie eine Lücke
+        print(f"{name}: {len(teile)} Teile, {time.perf_counter() - uhr:.1f} s -> {datei}")
+    kabel_export()
+
+
+def kabel_export():
+    """Mittellinien aller Kabel für die Fabrik (Verkabelungsplan): Name wie im glb, Ø, Farbe, Punkte in mm."""
+    import json
+    import math
+    kabel = [{"name": n, "d": d, "farbe": f, "laenge": round(sum(math.dist(a, b) for a, b in zip(p, p[1:]))),
+              "punkte": [[round(v, 1) for v in q] for q in p]}
+             for n, d, f, p in E.adern_welt() + SK.kabel_wege()]
+    (ZIEL / "kabel.json").write_text(json.dumps(kabel, ensure_ascii=False), encoding="utf-8")
+    print(f"Kabel: {len(kabel)} -> {ZIEL / 'kabel.json'}")
 
 
 if __name__ == "__main__":

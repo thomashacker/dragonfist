@@ -19,7 +19,7 @@ MIN_MS = 1.0                  # langsamer = Durchschieben, zählt nicht
 
 A_LINKS = [0, 3, 6]
 A_RECHTS = [9, 12, 15]
-B_STRAHLEN = [(28, -165), (27, -110), (26, -55), (21, 0), (20, 55), (18, 110), (17, 165)]       # (GPIO, Position in mm) – B wird pro Strahl ausgewertet
+B_STRAHLEN = [(28, -165), (27, -110), (22, -55), (21, 0), (14, 55), (18, 110), (17, 165)]       # (GPIO, Position in mm) – B wird pro Strahl ausgewertet
 
 
 def eingaenge(liste):
