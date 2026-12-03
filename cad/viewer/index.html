@@ -104,7 +104,7 @@ const STUFEN = [
   ['4_Schrauben', 'Schrauben'],
   ['5_Elektronik_und_Kabel', 'Elektronik und Kabel'],
   ['6_LEDs_und_Deckel', 'LEDs und Deckel'],
-  ['7_Bedienpult', 'Bedienpult'],
+  ['7_Seitenkonsole', 'Seitenkonsole und Griff'],
 ];
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -329,7 +329,7 @@ async function druckReihe(quellen, titel, farbe, versatz) {
 }
 await druckReihe([['pruefdruck', /^[12367]_/]], 'Phase 1: Prüfdruck Käfig', 0xd8833b, 0.25);
 await druckReihe([['druck', /^(Sensorplatte|Elektronik_Nest|Deckel)_/]], 'Phase 2: Käfig drucken', 0x3f7fd0, 0.55);
-await druckReihe([['pruefdruck', /^[45]_/], ['druck', /^(Pult|Kabelkanal|Schild)_/]], 'Bonus: Pult, Schilder, Kabelkanal', 0x8a8a8a, 0.85);
+await druckReihe([['pruefdruck', /^[45]_/], ['druck', /^(Konsole_|Schild_|transport_griff)/]], 'Bonus: Seitenkonsole, Griff, Schild', 0x8a8a8a, 0.85);
 fetch('../ausgabe/stufen/1_Rahmen.glb', { method: 'HEAD', cache: 'no-store' }).then(r => {
   const d = r.headers.get('last-modified');
   if (d) $('stand').textContent = new Date(d).toLocaleDateString('de-DE');

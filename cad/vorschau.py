@@ -49,7 +49,9 @@ def bild(teile, datei, titel, richtung, toleranz=1.0, boden=None, groesse=(1400,
     print("->", BILDER / datei)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and len(__import__("sys").argv) > 1:
+    __import__("seitenkonsole").bilder()
+elif __name__ == "__main__":
     kind, _ = M.aufbau_kinder()
     erw, _ = M.aufbau_erwachsene()
     boden = (-700, 900, -650, 750)
@@ -61,7 +63,7 @@ if __name__ == "__main__":
          kanten=False)
 
     rahmen = [t for t in M.rahmen() if not t.label.startswith("Schwimmnudel")]
-    bild(rahmen, "rahmen_schraeg.png", "Rahmen ohne Schwimmnudeln – rot = IR-Strahlen", (-1, -1.6, 0.8), 0.5)
+    bild(rahmen, "rahmen_schraeg.png", "Rahmen – rot = IR-Strahlen", (-1, -1.6, 0.8), 0.5)
     schnitt = [t for t in rahmen if not t.label.startswith(("Seitenbrett", "LED", "Winkel"))]
     bild(schnitt, "rahmen_seite.png", "Seitenansicht ohne Seitenbrett: Ebenen A / B / C (Kind schlägt von links)",
          (1, 0, 0), 0.5)

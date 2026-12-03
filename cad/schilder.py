@@ -116,21 +116,18 @@ def _schild(txt, schrift, breite, hoehe, text_h, rand=3, loch=0):
     return platte + Pos(0, 0, P.SCHILD_BODEN) * extrude(t, amount=P.SCHILD_TEXT)
 
 
-def dragonfist():
-    return _schild("DRAGONFIST", P.SCHILD_DRAGONFIST_SCHRIFT, *P.SCHILD_DRAGONFIST)
-
-
 def schmuhl():
     return _schild("schmuhlsches wissen", SCHRIFT, *P.SCHILD_SCHMUHL, loch=P.SCHILD_LOCH)
 
 
 def druckteile():
-    return [("Schild_DRAGONFIST", dragonfist()), ("Schild_schmuhlsches_wissen", schmuhl())]
+    return [("Schild_schmuhlsches_wissen", schmuhl())]
 
 
-def am_pult():
-    """DRAGONFIST vorne am Pult (Pult-Koordinaten)."""
-    return [teil(Pos(0, 0, P.SCHILD_DRAGONFIST_Z) * Rot(90, 0, 0) * dragonfist(), "Schild DRAGONFIST", "deckel")]
+def unter_konsole(aussen_w, y, z):
+    """schmuhlsches wissen links außen unter der Seitenkonsole (Mitte bei Kisten-y, z), Text von links lesbar."""
+    lage = Pos(-aussen_w / 2, y, z) * Rot(0, -90, 0) * Rot(0, 0, -90)
+    return [teil(lage * schmuhl(), "Schild schmuhlsches wissen", "deckel")]
 
 
 def an_kiste(aussen_w):

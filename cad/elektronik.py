@@ -103,22 +103,19 @@ def schrauben():
     nest_z = P.PLATTE_DICKE + P.NEST_BODEN
     for oben in (False, True):
         wort, rz = ("oben", (0, 0, 1)) if oben else ("unten", (0, 0, -1))
-        for y, xs in M.EBENEN:
-            _, _, _, loch = M.gehaeuse_y(y, M.richtung(y))
-            for x in xs:
-                teile.append(schraube(welt((x, loch, dach), oben), rz, P.SCHRAUBE_SENSOR, f"Schraube Sensor {wort}"))
-        for x in M.schraub_rippen():
-            teile.append(schraube(welt((x, ym, P.PLATTE_DICKE), oben), rz, P.SCHRAUBE_GITTER,
+        import kaefig as K
+        for x, y, r in K.module():
+            lx0, lx1, ly0, ly1, lx = K._lasche_xy(x, y, r)
+            teile.append(schraube(welt((lx, (ly0 + ly1) / 2, K.LASCHE[2]), oben), rz, P.SCHRAUBE_GITTER,
+                                  f"Schraube Modul {wort}"))
+        for x, y in K.schrauben():
+            teile.append(schraube(welt((x, y, P.PLATTE_DICKE), oben), rz, P.SCHRAUBE_GITTER,
                                   f"Schraube Gitter {wort}"))
         for x, y in M.nest_layout()["schrauben"]:
             teile.append(schraube(welt((x, y, nest_z), oben), rz, P.SCHRAUBE_GITTER, f"Schraube Nest {wort}"))
         dz = M.deckel_lage()[4] + P.DECKEL_DICKE
-        for x, y in M.deckel_saeulen():
-            teile.append(schraube(welt((x, y, dz), oben), rz, P.SCHRAUBE_SENSOR, f"Schraube Deckel {wort}"))
-    kx0, kx1, ky0, ky1 = M.kabelkanal_lage()
-    for z in (40, M.AUSSEN_H / 2 - 40, M.AUSSEN_H / 2 + 40, M.AUSSEN_H - 40):
-        teile.append(schraube((kx1 - P.KABELKANAL_WAND, (ky0 + ky1) / 2, z), (1, 0, 0), P.SCHRAUBE_GITTER,
-                              "Schraube Kabelkanal"))
+        for x, y in K.dome():
+            teile.append(schraube(welt((x, y, dz), oben), rz, P.SCHRAUBE_GITTER, f"Schraube Deckel {wort}"))
     n = P.RAHMEN_SCHRAUBEN_JE_ECKE
     ys = [25 + i * (M.TIEFE - 50) / (n - 1) for i in range(n)] if n > 1 else [M.TIEFE / 2]
     for s in (-1, 1):
@@ -150,13 +147,49 @@ def wago_bedarf():
 # ---------------------------------------------------------------------------
 # Adern
 # ---------------------------------------------------------------------------
-def _strang(punkte, d, name, farbe):
-    form = None
-    for p0, p1 in zip(punkte, punkte[1:]):
-        if math.dist(p0, p1) < 0.1:
+BIEGUNG = 4                                   # Biegeradius = 4 × Kabeldurchmesser, enger nur wo die Strecke kurz ist
+
+
+def _bogenweg(punkte, r):
+    """Polylinie mit gerundeten Ecken: [(art, punkte)], art "linie" (a, b) oder "bogen" (a, mitte, b)."""
+    pts = [tuple(p) for i, p in enumerate(punkte) if i == 0 or math.dist(p, punkte[i - 1]) > 0.05]
+    ab = lambda a, b: [y - x for x, y in zip(a, b)]
+    norm = lambda v: [x / (math.hypot(*v) or 1) for x in v]
+    teile, start = [], pts[0]
+    for i in range(1, len(pts) - 1):
+        p, vi, vo = pts[i], norm(ab(pts[i - 1], pts[i])), norm(ab(pts[i], pts[i + 1]))
+        cos = max(-1, min(1, sum(a * b for a, b in zip(vi, vo))))
+        knick = math.acos(cos)                                    # 0 = gerade weiter
+        if knick < 0.02 or knick > math.pi - 0.05:
             continue
-        s = stab(p0, p1, d) + M.Pos(*p1) * M.Sphere(d / 2)
-        form = s if form is None else form + s
+        frei = 0.45 * min(math.dist(start, p), math.dist(p, pts[i + 1]))
+        rr = min(r, frei / math.tan(knick / 2))
+        t = rr * math.tan(knick / 2)
+        a = tuple(x - y * t for x, y in zip(p, vi))            # Tupel: build123d glättet Listen zu Einzelzahlen
+        b = tuple(x + y * t for x, y in zip(p, vo))
+        innen = norm([y - x for x, y in zip(vi, vo)])
+        m = tuple(x + y * (rr / math.cos(knick / 2) - rr) for x, y in zip(p, innen))
+        teile += [("linie", (start, a)), ("bogen", (a, m, b))]
+        start = b
+    teile.append(("linie", (start, pts[-1])))
+    return [(art, q) for art, q in teile if math.dist(q[0], q[-1]) > 0.05]
+
+
+def _strang(punkte, d, name, farbe):
+    """Kabel als Kreisquerschnitt entlang einer glatten Bahn mit Biegeradius (wie echte Leitungen)."""
+    from build123d import Circle, Line, Plane, ThreePointArc, Wire, sweep
+    try:
+        kanten = [Line(*q) if art == "linie" else ThreePointArc(*q) for art, q in _bogenweg(punkte, BIEGUNG * d)]
+        bahn = Wire(kanten)
+        anfang = bahn.position_at(0)
+        form = sweep(Plane(origin=anfang, z_dir=bahn.tangent_at(0)) * Circle(d / 2), path=bahn)
+    except Exception:                                    # noqa: BLE001 – Sweep scheitert selten: dann gerade Stücke
+        form = None
+        for p0, p1 in zip(punkte, punkte[1:]):
+            if math.dist(p0, p1) < 0.1:
+                continue
+            s = stab(p0, p1, d) + M.Pos(*p1) * M.Sphere(d / 2)
+            form = s if form is None else form + s
     return teil(form, name, farbe)
 
 
@@ -167,7 +200,7 @@ def _strang(punkte, d, name, farbe):
 Z0 = P.PLATTE_DICKE + P.NEST_BODEN
 Z_WAGO = Z0 + P.WAGO[2] / 2                 # Einlass der Wago
 Z_PIN = Z0 + 6                               # Schraubklemme am Board
-Z_BRUECKE = Z0 + 0.9                         # Brücke links <-> rechts, unter allen anderen
+Z_BRUECKE = Z0 + 2.1                         # Brücke links <-> rechts, unter allen anderen, frei über dem Nest-Kragen
 Z_UEBER = {1: Z0 + 11, -1: Z0 + 13}          # über die Wago-Reihen hinweg (Ebene A / B)
 Z_ZULEITUNG, Z_LED, Z_USB, Z_LED_DATEN = Z0 + 15, Z0 + 17, Z0 + 20.5, Z0 + 22.5
 Z_EINWURF = P.PLATTE_DICKE + 9.8             # Ader von oben in den Kanal gedrückt
@@ -192,8 +225,8 @@ def _abstand(a0, a1, b0, b1):
 class Verlegung:
     """Legt Adern nacheinander und nimmt je Ader die erste Variante, die keine andere berührt."""
 
-    def __init__(self):
-        self.strecken, self.eng = [], {}
+    def __init__(self, boxen=()):
+        self.strecken, self.eng, self.boxen = [], {}, boxen
 
     def _im_weg(self, p0, p1, d):
         lo = [min(a, b) for a, b in zip(p0, p1)]
@@ -212,6 +245,9 @@ class Verlegung:
             weg = [p for i, p in enumerate(weg) if i == 0 or math.dist(p, weg[i - 1]) > 0.01]
             erste = erste or weg
             wer = next((w for w in (self._im_weg(a, b, d) for a, b in zip(weg, weg[1:])) if w), None)
+            if wer is None and any(_trifft(a, b, lo, hi, d / 2 - 0.3) for a, b in _ohne_enden(weg, TIEF + 3)
+                                   for lo, hi in self.boxen):
+                wer = "Bauteil"
             if wer is None:
                 break
             gruende.append(wer)
@@ -255,14 +291,80 @@ def _spuren(y, innen_zuerst=True):
     return [(cy, P.PLATTE_DICKE + 1 + SPUR * m) for m in range(3) for cy in spalten]
 
 
-def _klemme_weg(ende, raus, r, cy, cz, z_ueber, versatz=0, aus=TIEF + 5):
-    """Vom Platz (cy, cz) im Kanal zur Klemme: (x im Kanal, Punkte). Zeigt der Einlass vom Kanal weg,
-    läuft die Ader auf z_ueber über die Reihe und kommt von der anderen Seite."""
+def _klemme_wege(ende, raus, r, cy, cz, z_ueber, versatz=0, aus=TIEF + 5):
+    """Wege vom Platz (cy, cz) im Kanal zur Klemme. Zeigt der Einlass vom Kanal weg, läuft die Ader auf z_ueber
+    über die Wago-Reihe; zu einem Pico-Pin auf der anderen Seite um das Board herum (über ihm liegt der Pico-Deckel)."""
     x = ende[0]
-    if raus == -r:
-        return x, [(x, cy, cz), (x, cy, ende[2]), ende]
-    xk, yu = x + versatz, ende[1] + raus * aus
-    return xk, [(xk, cy, cz), (xk, cy, z_ueber), (xk, yu, z_ueber), (x, yu, z_ueber), (x, yu, ende[2]), ende]
+    yu = ende[1] + raus * aus
+    if raus == -r:                                          # gerade hinein, sonst seitlich an einem Dom vorbei
+        return [[(x, cy, cz), (x, cy, ende[2]), ende]] + [
+            [(xj, cy, cz), (xj, cy, ende[2]), (xj, yu, ende[2]), (x, yu, ende[2]), ende] for xj in (x - 9, x + 9, x - 16, x + 16)]
+    if ende[2] != Z_PIN:                                     # weiter seitlich versetzt, wenn ein Dom im Weg steht
+        return [[(xk, cy, cz), (xk, cy, z_ueber), (xk, yu, z_ueber), (x, yu, z_ueber), (x, yu, ende[2]), ende]
+                for xk in (x + versatz, x - versatz, x + 3 * versatz, x - 3 * versatz)]
+    bx1 = M.nest_layout()["board"][1]
+    return [[(xu, cy, cz), (xu, cy, zu), (xu, yu, zu), (x, yu, zu), (x, yu, ende[2]), ende]
+            for xu in sorted((bx1 + 1.6, -bx1 - 1.6), key=lambda a: abs(a - x)) for zu in (Z0 + 11, Z0 + 13, Z0 + 15, Z0 + 17, Z0 + 19)]
+
+
+def hindernisse():
+    """Feste Teile, um die Adern herum müssen, als Quader ((x0, y0, z0), (x1, y1, z1)) in Platten-Koordinaten:
+    Kanalwände und Rastlippen (außer an Schlitzen und zum Nest), Deckel-Dome, Schraubklemmen, Pico-Deckel."""
+    import kaefig as K
+    w, c, oben = P.KANAL_WAND, P.KANAL_CLIP, M.kanal_hoehe()
+    nx0, nx1 = M.nest_layout()["aussen"][:2]
+    boxen = []
+
+    def streifen(y0, y1, z0, z1, luecken):
+        xa = M.LEISTE_X0
+        for l0, l1 in sorted(luecken) + [(M.LEISTE_X1, M.LEISTE_X1)]:
+            if l0 > xa:
+                boxen.append(((xa, y0, z0), (l0, y1, z1)))
+            xa = max(xa, l1)
+    for y, xs in M.EBENEN:
+        r, (i0, i1) = M.richtung(y), M.kanal_y(y)
+        extra = [px for px, py in M.pfosten_xy() if py == y] + [s * M.austritt_x() for s in (-1, 1)]
+        schlitze = [(x - P.EINFUEHRUNG / 2, x + P.EINFUEHRUNG / 2) for x in list(xs) + extra]
+        for seite, luecken in ((r, schlitze), (-r, [(nx0, nx1)])):
+            wand = (i0 - w, i0) if seite > 0 else (i1, i1 + w)
+            lippe = (i0, i0 + c) if seite > 0 else (i1 - c, i1)
+            streifen(*wand, 0, oben, luecken)
+            streifen(*lippe, oben - c, oben, luecken)
+    zd = M.deckel_lage()[4]
+    boxen += [((x - 7, y - 7, 0), (x + 7, y + 7, zd)) for x, y in K.dome()]
+    bx0, bx1, by0, by1 = M.nest_layout()["board"]
+    boxen += [((bx0, ya, Z0 + 1.6), (bx1, yb, Z0 + P.PICO_BOARD[2])) for ya, yb in ((by0, by0 + 8), (by1 - 8, by1))]
+    teile, beine, z_dach = K.pico_deckel_masse()
+    boxen += [((x0, y0, z0), (x1, y1, z1)) for x0, x1, y0, y1, z0, z1 in teile]
+    boxen += [((x - 3, y - 3, Z0), (x + 3, y + 3, z_dach)) for x, y in beine]
+    return boxen
+
+
+def _ohne_enden(weg, l):
+    """Strecken ohne erste und letzte Strecke; die stecken im Halter bzw. in der Klemme. Ist die letzte lang,
+    zählt sie bis l mm vor dem Ende mit."""
+    st = list(zip(weg[1:-1], weg[2:]))
+    if st:
+        a, b = st[-1]
+        n = math.dist(a, b)
+        st[-1] = (a, tuple(q - (q - p) * min(1, l / n) for p, q in zip(a, b))) if n > l else (a, a)
+    return st[:-1] + ([st[-1]] if st and st[-1][0] != st[-1][1] else [])
+
+
+def _trifft(p0, p1, lo, hi, m):
+    """Strecke p0-p1 schneidet den um m vergrößerten Quader (Slab-Test)."""
+    t0, t1 = 0.0, 1.0
+    for a, b, l, h in zip(p0, p1, lo, hi):
+        l, h, dv = l - m, h + m, b - a
+        if abs(dv) < 1e-9:
+            if a < l or a > h:
+                return False
+            continue
+        s0, s1 = sorted(((l - a) / dv, (h - a) / dv))
+        t0, t1 = max(t0, s0), min(t1, s1)
+        if t0 > t1:
+            return False
+    return True
 
 
 def _sensor_varianten(x, y, ai, ende, raus, flach=False):
@@ -275,17 +377,17 @@ def _sensor_varianten(x, y, ai, ende, raus, flach=False):
     for dx in (0, 2.4, -2.4, 3.2, -3.2, 0.8, -0.8):
         for vs in ((3 * r,) if raus == -r else (3 * r, -3 * r, 5 * r, -5 * r)):
             for cy, cz in _spuren(y, raus != -r):
-                _, rest = _klemme_weg(ende, raus, r, cy, cz, Z_UEBER[r], vs)
-                for ze in ((cz, Z_EINWURF) if flach else (Z_EINWURF, cz)):
-                    yield [(xs, ya, 3), (xs, ya, ze), (xs + dx, ya, ze), (xs + dx, cy, ze), (xs + dx, cy, cz)] + rest
+                for rest in _klemme_wege(ende, raus, r, cy, cz, Z_UEBER[r], vs):
+                    for ze in ((cz, Z_EINWURF) if flach else (Z_EINWURF, cz)):
+                        yield [(xs, ya, 3), (xs, ya, ze), (xs + dx, ya, ze), (xs + dx, cy, ze), (xs + dx, cy, cz)] + rest
 
 
 def _abgang_varianten(ende, raus, y, z_ueber, x_ziel, aus=TIEF + 5, y_raus=None, versatz=3):
     """Klemme -> Platz im Kanal -> im Kanal bis x_ziel (-> durch den Schlitz hinaus bis y_raus)."""
     r = M.richtung(y)
     for cy, cz in _spuren(y):
-        _, weg = _klemme_weg(ende, raus, r, cy, cz, z_ueber, versatz * r, aus)
-        yield weg[::-1] + [(x_ziel, cy, cz)] + ([(x_ziel, y_raus, cz)] if y_raus is not None else [])
+        for weg in _klemme_wege(ende, raus, r, cy, cz, z_ueber, versatz * r, aus):
+            yield weg[::-1] + [(x_ziel, cy, cz)] + ([(x_ziel, y_raus, cz)] if y_raus is not None else [])
 
 
 @functools.lru_cache(maxsize=None)
@@ -325,13 +427,14 @@ def adern_wege():
     L = M.nest_layout()
     bx0, _, by0, by1 = L["board"]
     _, kb1 = M.kanal_y(M.Y_B)
+    boxen = hindernisse()
 
     def dazu(v, name, farbe, d, oben, varianten, schwanz=()):
         wege.append({"name": name, "farbe": farbe, "d": d, "oben": oben,
                      "punkte": v.lege(name, d, varianten) + list(schwanz)})
 
     for oben in (False, True):
-        v, wort = Verlegung(), "oben" if oben else "unten"
+        v, wort = Verlegung(boxen), "oben" if oben else "unten"
         leiter = M.nest_leiter()[wort]
         # Kettenbrücken zwischen benachbarten Wagos einer Reihe
         for (sd, bus), n in leiter.items():
@@ -357,17 +460,20 @@ def adern_wege():
             dazu(v, "Ader schwarz Pico-GND", "schwarz", 1.4, False,
                  [[gnd, (gnd[0], yq, Z_PIN), (gnd[0], yq, Z_PIN + 2), (ziel[0], yq, Z_PIN + 2), (ziel[0], yq, Z_WAGO),
                    ziel]])
-            # USB und Netzteil: im Kanal B oben an der Halterseite entlang zum Austritt hinten links,
-            # dann um die Brettkante in den Kabelkanal außen. USB läuft darin nach oben ins Pult.
-            import pult as PU                                  # spät: pult baut auf modell auf
+            # USB durch den Schlitz zwischen Wago-Haube und Pico-Deckel hoch. USB und Netzteil: im Kanal B oben an der Halterseite entlang zum Austritt hinten links,
+            # hinter der Kiste nach links und durch den Einlass hinten unten ins Technik-Kästchen zum Jetson.
+            import seitenkonsole as SK                         # spät: seitenkonsole baut auf modell auf
+            import transport as TR
+
+            def netzteil(sx, y):                               # hinter der Kiste runter, an der Seite durch die Kabelkerbe der Schublade
+                (_, kx1), (_, ky1) = TR.KX, TR.KY
+                yk, xa_, xi = ky1 - TR.KERBE / 2 - 6, sx * (M.AUSSEN_W / 2 + 8), sx * (kx1 - 4)
+                return [(x, yy, z - T) for x, yy, z in
+                        [(xa_, y, -14), (xa_, yk, -14), (xi, yk, -14), (xi, yk, -80), (xi, yk - 20, -80), (xi - sx * 6, yk - 20, -80)]]
             xa = M.austritt_x()
-            kx, ky = M.kabelkanal_mitte()
             hinter = M.TIEFE + 12
-            hoch = M.AUSSEN_H - T + 6                           # lokal: knapp über dem oberen Brett
-            px, py, _ = PU.lage_auf_kiste()
-            jx0, jx1, jy0, jy1, jz0, jz1 = PU.jetson_lage()
-            pult_hinten = py + P.PULT_TIEFE + 8
-            jz = M.AUSSEN_H - T + (jz0 + jz1) / 2               # Höhe der Jetson-Anschlüsse (lokal)
+            (ex, ey, ez), (jx, jy, jz) = SK.kabelweg()
+            ez, jz = ez - T, jz - T                             # Rahmen -> lokal
             netz = _rest_punkt(False, "links", "5V", 2)
             nx0 = L["aussen"][0]
             kb0 = M.kanal_y(M.Y_B)[0]
@@ -378,19 +484,21 @@ def adern_wege():
                  [[netz, (netz[0], ya_n, Z_WAGO), (netz[0], ya_n, Z_FLACH), (xe_n, ya_n, Z_FLACH),
                    (xe_n, kb0 - 4.6, Z_FLACH), (xe_n, kb0 - 4.6, Z_DICK), (xe_n, yk_n, Z_DICK),
                    (xa - 2.2, yk_n, Z_DICK)]],
-                 [(xa - 2.2, hinter, 10), (kx, hinter, 10), (kx, ky, 10), (kx, ky, -150)])
+                 [(xa - 2.2, hinter + 6, 10), (xa - 2.2, hinter + 6, -14 - T)] + netzteil(1, hinter + 6))
             ux, ym = bx0 - 2, L["ym"]
-            ziel_x = px + jx0 + 20
+
+            def buchse(name, spur, unter=0):               # hinter dem Lautsprecher hoch, dann in die Jetson-Buchse
+                p = [(x, y, z - T) for x, y, z in SK.zum_jetson(name, spur, unter)]
+                return [(p[0][0], p[0][1], ez)] + p
+            # hinter der Kiste: jede Leitung auf eigener Bahn (USB, 5 V, 19 V je 6 mm weiter hinten)
             dazu(v, "USB-Kabel Pico -> Jetson", "usb", 4, False,
-                 [[(ux, ym, P.PLATTE_DICKE + 8), (ux, ym, Z_USB), (ux, ya_u, Z_USB), (ux, ya_u, Z_FLACH),
+                 [[(bx0 + 16, ym, P.PLATTE_DICKE + 10), (bx0 + 3.5, ym, P.PLATTE_DICKE + 10), (bx0 + 3.5, ym, Z_USB), (ux, ym, Z_USB), (ux, ya_u, Z_USB), (ux, ya_u, Z_FLACH),
                    (xe_u, ya_u, Z_FLACH), (xe_u, ya_u, Z_DICK), (xe_u, yk_u, Z_DICK), (xa + 2.2, yk_u, Z_DICK)]],
-                 [(xa + 2.2, hinter, 10), (kx, hinter, 10), (kx, ky - 5, 10), (kx, ky - 5, hoch),
-                  (kx, pult_hinten, hoch), (ziel_x, pult_hinten, hoch), (ziel_x, pult_hinten, jz),
-                  (ziel_x, py + jy1 - 4, jz)])
-            wege.append({"name": "19-V-Netzteil -> Jetson", "farbe": "netz19", "d": 4.5, "oben": False, "punkte": [
-                (kx, ky + 5, -150), (kx, ky + 5, hoch + 6), (kx, pult_hinten + 6, hoch + 6),
-                (px + jx1 - 20, pult_hinten + 6, hoch + 6), (px + jx1 - 20, pult_hinten + 6, jz),
-                (px + jx1 - 20, py + jy1 - 4, jz)]})
+                 [(xa + 2.2, hinter, 10), (ex - 4, hinter, 10), (ex - 4, hinter, ez), (ex - 4, ey - 30, ez)]
+                 + buchse("USB 1", SK.TIEFE - 16, unter=9))
+            wege.append({"name": "19-V-Netzteil -> Jetson", "farbe": "netz19", "d": 4.5, "oben": False, "punkte":
+                netzteil(-1, hinter + 12)[::-1] + [(ex + 4, hinter + 12, ez), (ex + 4, ey - 30, ez)]
+                + buchse("Strom", SK.TIEFE - 8)})
         # Zuleitung zu den Sendern: Wago -> Kanal B -> Hülsenschlitz -> in den Pfosten.
         # Unten liegt der Pfosten lokal links, oben (gespiegelte Platte) lokal rechts.
         sd = "rechts" if oben else "links"
@@ -444,20 +552,23 @@ FARBE_3D = {"rot": "kabel_rot", "schwarz": "kabel", "gelb": "kabel_gelb", "usb":
             "netz19": "kabel"}
 
 
-def adern():
-    teile = []
-    zuleitung = {}
+def adern_welt():
+    """Alle Leitungen im Rahmen: (Name, Ø, Farbe, Punkte). Zuleitung unten + im Pfosten + oben als eine Ader."""
+    erg, zuleitung = [], {}
     for w in adern_wege():
         punkte = [welt(p, w["oben"]) for p in w["punkte"]]
         if w["name"].startswith("Zuleitung"):
             zuleitung.setdefault(w["farbe"], {})[w["oben"]] = punkte
             continue
-        teile.append(_strang(punkte, w["d"], w["name"], FARBE_3D[w["farbe"]]))
-    # Zuleitung unten + senkrecht im Pfosten + oben als eine Ader
+        erg.append((w["name"], w["d"], FARBE_3D[w["farbe"]], punkte))
     for farbe, teil_wege in zuleitung.items():
-        weg = teil_wege[False] + list(reversed(teil_wege[True]))
-        teile.append(_strang(weg, 1.8, f"Zuleitung Sender {farbe} (im Pfosten)", FARBE_3D[farbe]))
-    return teile
+        erg.append((f"Zuleitung Sender {farbe} (im Pfosten)", 1.8, FARBE_3D[farbe],
+                    teil_wege[False] + list(reversed(teil_wege[True]))))
+    return erg
+
+
+def adern():
+    return [_strang(p, d, n, f) for n, d, f, p in adern_welt()]
 
 
 # ---------------------------------------------------------------------------
@@ -646,7 +757,7 @@ def verkabelung_svg():
     o.append(f'<text x="{lx}" y="{ly}" font-size="14" font-weight="bold">Adern</text>')
     for i, (f, t) in enumerate((("rot", "rot = 5 V → Wago 5V"), ("schwarz", "schwarz = GND → Wago GND"),
                                 ("gelb", "gelb = Signal → Pico (nur Empfänger)"),
-                                ("usb", "USB-Kabel → Jetson (über Kabelkanal)"), ("netz", "5-V-Netzteil → Wago links"))):
+                                ("usb", "USB-Kabel → Jetson (Technik-Kästchen)"), ("netz", "5-V-Netzteil → Wago links"))):
         y = ly + 22 + i * 18
         o.append(f'<line x1="{lx}" y1="{y - 4}" x2="{lx + 26}" y2="{y - 4}" stroke="{hex_[f]}" stroke-width="3"/>')
         o.append(f'<text x="{lx + 34}" y="{y}">{t}</text>')

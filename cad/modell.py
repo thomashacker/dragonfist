@@ -1,14 +1,16 @@
 """
 Geometrie des Schlag-Messgeräts (build123d). Maße kommen aus parameter.py.
 """
+import functools
 import math
 
 from build123d import (
-    Align, Box, Color, Compound, Cylinder, Plane, Polygon, Pos, Rot, Sphere,
+    Align, Box, Color, Compound, Cone, Cylinder, Plane, Polygon, Pos, Rot, Sphere,
     Vector, extrude,
 )
 
 import parameter as P
+from zwischenspeicher import auf_platte
 
 # ---------------------------------------------------------------------------
 # Abgeleitete Maße
@@ -312,7 +314,7 @@ def nest_layout():
     # Druckteilung (ganz wäre das Nest länger als das Druckbett): an der Innenseite der linken Boardwand
     return {"aussen": (x0 - lasche, -x0 + lasche, ym - tiefe / 2, ym + tiefe / 2), "board": board,
             "wago": wago, "k": k, "ym": ym, "schnitt": board[0],
-            "schrauben": [(x0 - lasche / 2, ym), (-x0 + lasche / 2, ym)][:P.NEST_SCHRAUBEN]}
+            "schrauben": [(x0 - lasche / 2, ym + 15), (-x0 + lasche / 2, ym + 15)][:P.NEST_SCHRAUBEN]}   # neben den alten Löchern
 
 
 def schraub_rippen():
@@ -355,6 +357,7 @@ def nest_teile():
     return [links, rechts]
 
 
+@functools.lru_cache(maxsize=None)                  # 9 s, wird im Build vielfach gebraucht; nur lesen, nie ändern
 def sensorplatte():
     """Ganze Platte über die volle Breite (danach mit zerteilen() in Druckstücke schneiden)."""
     sb, d = P.STREIFEN_BREITE, P.PLATTE_DICKE
@@ -367,26 +370,33 @@ def sensorplatte():
         form += quader(LEISTE_X0, LEISTE_X1, -P.LIPPE_DICKE, 0, -P.LIPPE_TIEFE, d)
     for x in rippen_x():
         form += quader(x - P.RIPPE_BREITE / 2, x + P.RIPPE_BREITE / 2, y_vorne, y_hinten, 0, d)
-    for x in schraub_rippen():
-        form += zyl_z(x, y_schraube, 0, d, P.SCHRAUBAUGE_D)
+    import kaefig as K                                        # spät: kaefig baut auf modell auf
+    for x, y in K.schrauben():
+        form += zyl_z(x, y, 0, d, P.SCHRAUBAUGE_D)
+    loecher = []
     for y, xs in EBENEN:
         form += _kanal(y, xs)
         for x in xs:
-            form += _turm(x, y, richtung(y))
+            plus, minus = K.schacht(x, y, richtung(y))
+            form += plus
+            loecher.append(minus)
     for x, y in pfosten_xy():
         form += _huelse(x, y)
     for x, y in deckel_saeulen():
         form += _saeule(x, y)
-    for y, xs in EBENEN:
-        for x in xs:
-            form -= _sensor_loch(x, y, richtung(y))
-            form -= _kabelkerbe(x, y, richtung(y))
+    for x, y in K.dome():
+        form += _dom(x, y)
+    form += K.nest_rahmen()
+    for m in loecher:
+        form -= m
     for x, y in pfosten_xy():
         form -= _huelse(x, y, loch=True)
     for x, y in deckel_saeulen():
         form -= _saeule(x, y, loch=True)
-    for x in schraub_rippen():
-        form -= zyl_z(x, y_schraube, -1, d + 1, P.SCHRAUBE_D)
+    for x, y in K.dome():
+        form -= _dom(x, y, loch=True)
+    for x, y in K.schrauben():
+        form -= zyl_z(x, y, -1, d + 1, P.SCHRAUBE_D)
     return form
 
 
@@ -513,11 +523,24 @@ def deckel_saeulen():
     return [(x, y) for x in xs for y in (y0 + rand, y1 - rand)]
 
 
+STIFT = (6.0, 4.0, 5.0)        # Führungsstift auf der Säule: Ø unten, Ø oben, Höhe (greift in die Hülse unterm Deckel)
+
+
 def _saeule(x, y, loch=False):
+    """Säule mit kegeligem Führungsstift: der Deckel rutscht von selbst in die richtige Lage."""
+    if loch:
+        return zyl_z(x, y, -1, -0.5, 1)
+    z0 = deckel_lage()[4] - STIFT[2]
+    stift = Pos(x, y, z0) * Cone(STIFT[0] / 2, STIFT[1] / 2, STIFT[2] - 0.5, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return zyl_z(x, y, 0, z0, P.DECKEL_SAEULE_D) + stift
+
+
+def _dom(x, y, loch=False):
+    """Schraubdom für den Deckel (Halbrund 4 × 16 von oben, schneidet sich ins Druckteil)."""
     z0 = deckel_lage()[4]
     if loch:
-        return zyl_z(x, y, z0 - 15, z0 + 1, 2.2)                  # für Holzschraube 2,5 (selbstschneidend)
-    return zyl_z(x, y, 0, z0, P.DECKEL_SAEULE_D)
+        return zyl_z(x, y, z0 - 15, z0 + 1, 3.2)
+    return zyl_z(x, y, 0, z0, P.SCHRAUBAUGE_D)
 
 
 def deckel(logo=True):
@@ -526,8 +549,14 @@ def deckel(logo=True):
     form = quader(x0, x1, y0, y1, z0, z0 + P.DECKEL_DICKE)
     zs, s = kanal_hoehe() + P.DECKEL_FUGE, P.DECKEL_SCHUERZE
     form += quader(x0, x1, y0, y0 + s, zs, z0) + quader(x0, x1, y1 - s, y1, zs, z0)
-    for x, y in deckel_saeulen():
-        form -= zyl_z(x, y, z0 - 1, z0 + P.DECKEL_DICKE + 1, P.SCHRAUBE_SENSOR[0] + 0.3)
+    import kaefig as K
+    for x, y in deckel_saeulen():                              # Hülse für den Führungsstift, Einlauf kegelig
+        form += zyl_z(x, y, z0 - STIFT[2], z0, STIFT[0] + 4)
+        form -= Pos(x, y, z0 - STIFT[2] - 0.01) * Cone(STIFT[0] / 2 + 1.2, STIFT[0] / 2 + 0.2, 2,
+                                                         align=(Align.CENTER, Align.CENTER, Align.MIN))
+        form -= zyl_z(x, y, z0 - STIFT[2] - 1, z0 - 0.4, STIFT[0] + 0.4)
+    for x, y in K.dome():
+        form -= zyl_z(x, y, z0 - 1, z0 + P.DECKEL_DICKE + 1, P.SCHRAUBE_D)
     if not logo:
         return form
     import schilder                                            # spät: schilder baut auf modell auf
@@ -539,7 +568,13 @@ def deckel(logo=True):
 
 def deckel_haelften(logo=True):
     """Stücke wie die Sensorplatte geteilt, an jeder Fuge zwei Schwalbenschwänze (verklebt):
-    so trägt der Deckel als ein Stück und braucht nur die Säulen an den Enden."""
+    so trägt der Deckel als ein Stück und braucht nur die Säulen an den Enden.
+    Mit Logo 33 s: liegt als BREP auf der Platte, bis sich eine seiner Quelldateien ändert."""
+    return _deckel_haelften(logo)
+
+
+@auf_platte("modell.py", "parameter.py", "kaefig.py", "schilder.py", "logo")
+def _deckel_haelften(logo):
     d = deckel(logo)
     _, _, y0, y1, z0 = deckel_lage()
     hoch = Pos(0, 0, z0 + 1)
@@ -550,7 +585,7 @@ def deckel_haelften(logo=True):
         for y in (y0 + 35, y1 - 35):
             teile[i] += d & (hoch * _schwalbe(t, y))
             teile[i + 1] -= hoch * _schwalbe(t, y, P.SCHWALBE_SPIEL)
-    return teile
+    return tuple(teile)
 
 
 def deckel_druck(logo=True):
@@ -560,40 +595,13 @@ def deckel_druck(logo=True):
 
 
 
-# ---------------------------------------------------------------------------
-# Kabelkanal außen am linken Seitenbrett, hinten (Rahmen-Koordinaten)
-# ---------------------------------------------------------------------------
-def kabelkanal_lage():
-    """(x0, x1, y0, y1) der Außenkontur; offene Seite zeigt nach außen (-x)."""
-    b, t = P.KABELKANAL_INNEN
-    w = P.KABELKANAL_WAND
-    x1 = -(W / 2 + T)
-    y1 = TIEFE - P.KABELKANAL_RAND_HINTEN
-    return x1 - t - w, x1, y1 - b - 2 * w, y1
-
-
-def kabelkanal_mitte():
-    x0, x1, y0, y1 = kabelkanal_lage()
-    return (x0 + x1) / 2, (y0 + y1) / 2
-
-
-def kabelkanal():
-    """U-Profil mit Rastlippen, ganze Höhe der Kiste; Schraublöcher in den Rücken."""
-    x0, x1, y0, y1 = kabelkanal_lage()
-    w = P.KABELKANAL_WAND
-    form = quader(x0, x1, y0, y1, 0, AUSSEN_H) - quader(x0 - 1, x1 - w, y0 + w, y1 - w, -1, AUSSEN_H + 1)
-    form += quader(x0, x0 + w, y0 + w, y0 + w + 2, 0, AUSSEN_H) + quader(x0, x0 + w, y1 - w - 2, y1 - w, 0, AUSSEN_H)
-    for z in (40, AUSSEN_H / 2 - 40, AUSSEN_H / 2 + 40, AUSSEN_H - 40):
-        form -= zyl_x(x1 - w - 1, x1 + 1, (y0 + y1) / 2, z, P.SCHRAUBE_D)
-    return form
-
-
-def kabelkanal_teile():
-    h = AUSSEN_H / 2
-    return [kabelkanal() & quader(-1000, 1000, -1000, 1000, a, b) for a, b in ((-1, h), (h, AUSSEN_H + 1))]
-
-
 def rahmen():
+    """Ganze Kiste mit Käfig (50 s). Einmal gerechnet, jeder Aufrufer bekommt seine eigene Liste."""
+    return list(_rahmen())
+
+
+@functools.lru_cache(maxsize=None)
+def _rahmen():
     teile = []
     xi = W / 2
     teile.append(teil(quader(-xi, xi, 0, TIEFE, 0, T), "Brett unten", "holz"))
@@ -602,25 +610,11 @@ def rahmen():
         brett = quader(min(s * xi, s * (xi + T)), max(s * xi, s * (xi + T)), 0, TIEFE, 0, AUSSEN_H)
         teile.append(teil(brett, f"Seitenbrett {'rechts' if s > 0 else 'links'}", "holz_dunkel"))
 
-    for nr, k in enumerate(kabelkanal_teile(), 1):
-        teile.append(teil(k, f"Kabelkanal Teil {nr} (Druckteil)", "deckel"))
 
     # LED-Streifen auf den vorderen Alu-Pfosten
     for s in (-1, 1):
         teile.append(teil(led_streifen(s), f"LED-Streifen {'rechts' if s > 0 else 'links'} "
                                            f"({led_anzahl()}x WS2812B)", "led"))
-
-    # Schwimmnudeln an den vorderen Innenkanten (geschlitzt, über die Brettkante geschoben)
-    r, ri = P.SCHWIMMNUDEL_D / 2, 10
-    ym = 5
-    nudeln = []
-    for z in (T / 2, AUSSEN_H - T / 2):
-        nudeln.append(zyl_x(-xi - T, xi + T, ym, z, P.SCHWIMMNUDEL_D) - zyl_x(-xi - T - 1, xi + T + 1, ym, z, 2 * ri))
-    for s in (-1, 1):
-        x = s * (xi + T / 2)
-        nudeln.append(zyl_z(x, ym, T, AUSSEN_H - T, P.SCHWIMMNUDEL_D) - zyl_z(x, ym, 0, AUSSEN_H, 2 * ri))
-    for n in nudeln:
-        teile.append(teil(n, "Schwimmnudel", "schaum"))
 
     # Weiche Trennung in Ebene A
     teile.append(teil(quader(-P.TRENNUNG_A_BREITE / 2, P.TRENNUNG_A_BREITE / 2,
@@ -641,6 +635,14 @@ def rahmen():
                               f"Sensorplatte Teil {nr} ({'oben' if oben else 'unten'})",
                               ("druck", "druck_c")[nr % 2]))
 
+    import kaefig as K
+    for oben in (False, True):
+        wort = "oben" if oben else "unten"
+        for x, y, r in K.module():
+            teile.append(teil(platzieren(K.modul(x, y, r), oben), f"Sensormodul Form {K.kennung(x, y, r)} ({wort})",
+                              "druck_c"))
+        for name, h in K.nest_hauben():
+            teile.append(teil(platzieren(h, oben), f"{name.replace('_', ' ')} ({wort})", "deckel"))
     for oben in (False, True):
         for nr, h in enumerate(deckel_haelften(not oben), 1):
             teile.append(teil(platzieren(h, oben), f"Deckel Teil {nr} ({'oben' if oben else 'unten'})", "deckel"))
@@ -650,11 +652,21 @@ def rahmen():
 
 
 def flansch(x, y, z_platte_oben):
-    pb, pt, ph = P.FLANSCH_PLATTE
+    pb, _, ph = P.FLANSCH_PLATTE
     d, l = P.FLANSCH_TOPF
-    f = quader(x - pb / 2, x + pb / 2, y - pt / 2, y + pt / 2, z_platte_oben - ph, z_platte_oben)
+    f = zyl_z(x, y, z_platte_oben - ph, z_platte_oben, pb)
     f += zyl_z(x, y, z_platte_oben - ph - l, z_platte_oben - ph, d)
+    f -= zyl_z(x, y, z_platte_oben - ph - l - 1, z_platte_oben + 1, P.STATIV_ROHR_D + 1)
     return teil(f, "Boxenflansch", "flansch")
+
+
+def stativ_bolzen(x, y, z_platte_oben):
+    """Querbolzen M6 × 60 mit Flügelmutter durch Hülse und Stativrohr (Höhe geschätzt: Mitte der Hülse)."""
+    z = z_platte_oben - P.FLANSCH_PLATTE[2] - P.FLANSCH_TOPF[1] / 2
+    lang = 60
+    b = zyl_x(x - lang / 2, x + lang / 2, y, z, 6) + zyl_x(x - lang / 2 - 4, x - lang / 2, y, z, 10)
+    b += quader(x + lang / 2 - 14, x + lang / 2 - 8, y - 16, y + 16, z - 6, z + 6)
+    return teil(b, "Querbolzen M6 x 60 mit Flügelmutter", "stahl")
 
 
 def stativ(x, y, kopf_z, bein_winkel):
@@ -711,8 +723,8 @@ def _aufbau(fenstermitte, titel):
     rz = fenstermitte - fenster_mitte_im_rahmen()
     kopf = rz - P.FLANSCH_PLATTE[2]
     import elektronik as E                      # spät importiert: elektronik baut auf modell auf
-    import pult as PU
-    teile = verschieben(rahmen() + E.schrauben() + E.elektronik() + PU.pult_teile(), 0, 0, rz)
+    import seitenkonsole as SK
+    teile = verschieben(rahmen() + E.schrauben() + E.elektronik() + SK.teile(), 0, 0, rz)
     teile.append(flansch(0, TIEFE / 2, rz))
     teile += stativ(0, TIEFE / 2, kopf, (90, 210, 330))
     teile += faust_und_umgebung(fenstermitte)
